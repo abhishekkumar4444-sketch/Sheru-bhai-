@@ -102,6 +102,78 @@ export function MiniMap({ data, hud }: MiniMapProps) {
       ctx.fillText(lm.code, lx, ly + 0.4);
     });
 
+    // Unlocked mission start markers (1-5) when roaming freely
+    if (hud.mission.phase === 'idle') {
+      hud.mission.minimapMarkers.forEach((mm) => {
+        const mx = toX(mm.x);
+        const my = toY(mm.z);
+        ctx.fillStyle = '#0e151d';
+        ctx.beginPath();
+        ctx.arc(mx, my, 6.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = mm.color;
+        ctx.beginPath();
+        ctx.arc(mx, my, 4.9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0d141b';
+        ctx.fillText(mm.status === 'completed' ? '✓' : mm.shortCode, mx, my + 0.5);
+      });
+    } else if (hud.mission.phase === 'active') {
+      // Active mission targets: checkpoints, pickup parcel, drop-off beacon, or gold coins
+      hud.mission.minimapTargets.forEach((t) => {
+        const tx = toX(t.x);
+        const ty = toY(t.z);
+        if (t.kind === 'coin') {
+          ctx.fillStyle = '#0e151d';
+          ctx.beginPath();
+          ctx.arc(tx, ty, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = t.color;
+          ctx.beginPath();
+          ctx.arc(tx, ty, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = '#0e151d';
+          ctx.beginPath();
+          ctx.arc(tx, ty, 6.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = t.color;
+          ctx.beginPath();
+          ctx.arc(tx, ty, 4.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#0d141b';
+          ctx.fillText(t.kind === 'pickup' ? 'B' : t.kind === 'dropoff' ? 'D' : '◆', tx, ty + 0.4);
+        }
+      });
+    }
+
+    // Active police chase units (officer & patrol cruisers)
+    hud.mission.minimapUnits.forEach((pu) => {
+      const px = toX(pu.x);
+      const py = toY(pu.z);
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(Math.atan2(Math.cos(pu.yaw), Math.sin(pu.yaw)));
+      if (pu.isCar) {
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(-3.6, -2.1, 3.6, 4.2);
+        ctx.fillStyle = '#3b82f6';
+        ctx.fillRect(0, -2.1, 3.6, 4.2);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(-3.6, -2.1, 7.2, 4.2);
+      } else {
+        ctx.fillStyle = '#ef4444';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(0, 0, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    });
+
     // Live parked/driven vehicles (Car = crimson, Bike = saffron orange)
     hud.vehicles.forEach((v) => {
       const vx = toX(v.x);

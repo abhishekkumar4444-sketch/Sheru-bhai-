@@ -8,6 +8,8 @@ export type CameraViewMode = 'near' | 'mid' | 'far';
 
 export type PlayerAnimLabel = 'idle' | 'walk' | 'run' | 'jump';
 
+export type MissionPhase = 'idle' | 'active' | 'complete' | 'failed';
+
 export interface ColliderBox {
   id: string;
   label?: string;
@@ -126,6 +128,99 @@ export interface ActiveDialogue {
   totalLines: number;
 }
 
+export type MissionId =
+  | 'police_chase'
+  | 'city_delivery'
+  | 'car_driving'
+  | 'coin_collection'
+  | 'city_time_trial';
+
+export type MissionStatus = 'locked' | 'available' | 'completed';
+
+export interface MinimapPoliceUnit {
+  x: number;
+  z: number;
+  yaw: number;
+  isCar: boolean;
+}
+
+export interface MissionMinimapPoint {
+  x: number;
+  z: number;
+  kind: 'checkpoint' | 'pickup' | 'dropoff' | 'coin';
+  color: string;
+}
+
+export interface MissionMarkerHud {
+  id: MissionId;
+  order: number;
+  shortCode: string;
+  title: string;
+  x: number;
+  z: number;
+  color: string;
+  status: MissionStatus;
+  rewardCoins: number;
+}
+
+export interface MissionListItem {
+  id: MissionId;
+  order: number;
+  shortCode: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  status: MissionStatus;
+  rewardCoins: number;
+  unlockRequirement: string;
+  markerColor: string;
+  vehicleRecommended?: boolean;
+}
+
+export interface ProgressSnapshot {
+  coins: number;
+  completedIds: MissionId[];
+  unlockedIds: MissionId[];
+}
+
+export interface MissionRewardSummary {
+  awardedCoins: number;
+  pickupCoins: number;
+  isFirstClear: boolean;
+  unlockedNextTitle: string | null;
+}
+
+export interface MissionEventBanner {
+  speaker: string;
+  line: string;
+}
+
+export interface MissionHudState {
+  phase: MissionPhase;
+  activeId: MissionId | null;
+  title: string;
+  objective: string;
+  progressLabel: string;
+  progressCurrent: number;
+  progressTotal: number;
+  timeRemaining: number;
+  duration: number;
+  caughtRatio: number;
+  nearStart: boolean;
+  nearbyMission: MissionMarkerHud | null;
+  startPos: { x: number; z: number };
+  eventBanner: MissionEventBanner | null;
+  policeCount: number;
+  minimapUnits: MinimapPoliceUnit[];
+  minimapMarkers: MissionMarkerHud[];
+  minimapTargets: MissionMinimapPoint[];
+  coins: number;
+  completedCount: number;
+  totalCount: number;
+  missionList: MissionListItem[];
+  lastReward: MissionRewardSummary | null;
+}
+
 export interface HudSnapshot {
   playerX: number;
   playerZ: number;
@@ -153,6 +248,8 @@ export interface HudSnapshot {
   activeDialogue: ActiveDialogue | null;
   minimapNpcs: MinimapNpc[];
   minimapTraffic: MinimapTrafficCar[];
+  // Part 7 Fictional Police Chase Mission state
+  mission: MissionHudState;
   notice: string | null;
 }
 

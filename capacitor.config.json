@@ -1,0 +1,12 @@
+{
+  "appId": "com.sherubhai.openworld",
+  "appName": "Sheru Bhai",
+  "webDir": "dist",
+  "backgroundColor": "#0e151c",
+  "android": {
+    "backgroundColor": "#0e151c",
+    "allowMixedContent": false,
+    "captureInput": false,
+    "webContentsDebuggingEnabled": false
+  }
+}

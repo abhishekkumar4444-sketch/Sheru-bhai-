@@ -134,6 +134,16 @@ export class VehicleController {
     this.syncTransform();
   }
 
+  public setTransformImmediate(x: number, z: number, yaw: number): void {
+    this.position.set(x, 0, z);
+    this.yaw = yaw;
+    this.forwardSpeed = 0;
+    this.steerAngle = 0;
+    this.bodyRoll = 0;
+    this.bodyPitch = 0;
+    this.syncTransform();
+  }
+
   public isPlayerWithinEnterRange(px: number, pz: number): boolean {
     const dist = Math.hypot(px - this.position.x, pz - this.position.z);
     const maxEnterDist = this.config.kind === 'car' ? 3.8 : 2.9;

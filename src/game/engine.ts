@@ -3,6 +3,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ProceduralAudio } from './audio';
 import { ThirdPersonCameraController } from './cameraController';
 import { InputManager } from './inputManager';
+import { MissionManager, type MissionPhaseCallbackPayload } from './mission/MissionManager';
+import type { MissionRuntimeContext } from './mission/Mission';
 import { NpcManager } from './npc/npcManager';
 import { PlayerController } from './playerController';
 import { createProceduralTextures, type ProceduralTextureSet } from './textures';
@@ -16,6 +18,7 @@ import type {
   HudSnapshot,
   MinimapData,
   MinimapVehicle,
+  MissionId,
   NearbyVehiclePrompt,
   TimeOfDayMode,
   WorldEntity,
@@ -114,11 +117,11 @@ export interface EngineCallbacks {
 }
 
 /**
- * Core game engine for Sheru Bhai – Open World (Part 6).
+ * Core game engine for Sheru Bhai – Open World (Part 7).
  * Orchestrates InputManager, PlayerController, ThirdPersonCameraController,
  * reusable VehicleController instances (Car & Motorcycle), expanded city sections,
  * pedestrian NPCs with Hindi dialogues, signalized traffic AI, parked cars,
- * distance-based visibility culling, and Day / Sunset / Night environment lighting.
+ * fictional arcade Police Chase mission with music, distance culling, and Day/Sunset/Night.
  */
 export class SheruGameEngine {
   private readonly host: HTMLElement;
@@ -137,6 +140,7 @@ export class SheruGameEngine {
   private readonly npcs: NpcManager;
   private readonly trafficLights: TrafficLightSystem;
   private readonly traffic: TrafficManager;
+  private readonly mission: MissionManager;
   private readonly vehicles: VehicleController[] = [];
   private readonly cameraController = new ThirdPersonCameraController();
   private readonly input = new InputManager();
@@ -294,6 +298,10 @@ export class SheruGameEngine {
     this.traffic.setNightFactor(0);
     this.scene.add(this.traffic.root);
 
+    this.mission = new MissionManager(this.textures.contactShadow);
+    this.mission.setNightFactor(0);
+    this.scene.add(this.mission.root);
+
     this.player = new PlayerController(this.textures.contactShadow);
     this.scene.add(this.player.group);
 
@@ -359,6 +367,7 @@ export class SheruGameEngine {
       }
     } else {
       this.audio.updateEngineHum(false, 0, false);
+      this.audio.setChaseMusic(false);
     }
   }
 
@@ -467,16 +476,140 @@ export class SheruGameEngine {
     this.publishHud(false, false);
   }
 
-  public resetPlayer(): void {
+  private makeMissionContext(
+    playerX: number,
+    playerZ: number,
+    isDriving: boolean,
+  ): MissionRuntimeContext {
+    return {
+      playerX,
+      playerZ,
+      isDriving,
+      colliders: this.city.colliders,
+      groundHeightAt: this.city.groundHeightAt,
+      onBackupEvent: () => this.audio.playSirenWhoop(),
+      onCoinPickup: () => this.audio.playCoinPickup(),
+      onCheckpoint: () => this.audio.playCheckpoint(),
+    };
+  }
+
+  private clearActiveVehicleForMissionTransition(): void {
     if (this.activeVehicle) {
       this.activeVehicle.forwardSpeed = 0;
       this.activeVehicle = null;
     }
+    this.input.setTouchThrottle(false);
+    this.input.setTouchBrake(false);
+    this.input.setTouchSteerLeft(false);
+    this.input.setTouchSteerRight(false);
+    this.audio.updateEngineHum(false, 0, false);
+  }
+
+  private positionPlayerForMission(id: MissionId): void {
+    const cfg = this.mission.getMissionConfig(id);
+    if (!cfg) return;
+    this.clearActiveVehicleForMissionTransition();
+    const y = Math.max(0, this.city.groundHeightAt(cfg.retrySpawn.x, cfg.retrySpawn.z));
+    this.player.setPositionImmediate(cfg.retrySpawn.x, y, cfg.retrySpawn.z, cfg.retrySpawn.yaw);
+    this.vehicles.forEach((v) => v.reset());
+    if (cfg.relocateCarOnRetry) {
+      const car = this.vehicles.find((v) => v.config.kind === 'car');
+      car?.setTransformImmediate(
+        cfg.relocateCarOnRetry.x,
+        cfg.relocateCarOnRetry.z,
+        cfg.relocateCarOnRetry.yaw,
+      );
+    }
+    this.npcs.reset(this.city.groundHeightAt);
+    this.traffic.reset();
+    this.cameraController.snapBehindPlayer(
+      this.player.position.x,
+      this.player.position.y,
+      this.player.position.z,
+      this.player.yaw,
+      this.camera,
+    );
+  }
+
+  public startMission(): void {
+    const isDriving = this.activeVehicle !== null;
+    const refX = isDriving ? this.activeVehicle!.position.x : this.player.position.x;
+    const refZ = isDriving ? this.activeVehicle!.position.z : this.player.position.z;
+    this.npcs.closeDialogue();
+    this.audio.unlock();
+    const startedId = this.mission.startNearbyMission(this.makeMissionContext(refX, refZ, isDriving));
+    if (!startedId) return;
+    this.audio.playMissionStart();
+    this.audio.setChaseMusic(startedId === 'police_chase');
+    this.publishHud(false, false);
+  }
+
+  public startMissionById(id: MissionId): boolean {
+    if (this.mission.getPhase() === 'active') return false;
+    this.npcs.closeDialogue();
+    this.audio.unlock();
+    this.positionPlayerForMission(id);
+    const ok = this.mission.startMissionById(
+      id,
+      this.makeMissionContext(this.player.position.x, this.player.position.z, false),
+    );
+    if (!ok) return false;
+    this.audio.playMissionStart();
+    this.audio.setChaseMusic(id === 'police_chase');
+    this.publishHud(false, false);
+    return true;
+  }
+
+  public restartMission(): void {
+    const activeId = this.mission.getActiveMissionId();
+    if (!activeId) return;
+    this.npcs.closeDialogue();
+    this.audio.unlock();
+    this.positionPlayerForMission(activeId);
+    const restartedId = this.mission.restartActiveMission(
+      this.makeMissionContext(this.player.position.x, this.player.position.z, false),
+    );
+    if (!restartedId) return;
+    this.audio.playMissionStart();
+    this.audio.setChaseMusic(restartedId === 'police_chase');
+    this.publishHud(false, false);
+  }
+
+  /**
+   * Cancels or exits a finished mission while letting Sheru Bhai keep exploring freely
+   * from his current location with all saved progress & coins intact.
+   */
+  public returnToFreeRoam(): void {
+    this.mission.returnToFreeRoam();
+    this.audio.setChaseMusic(false);
+    this.publishHud(false, false);
+  }
+
+  public quitMission(returnToMenu: boolean): void {
+    this.mission.returnToFreeRoam();
+    this.audio.setChaseMusic(false);
+    this.audio.updateEngineHum(false, 0, false);
+    this.resetPlayer();
+    if (returnToMenu) {
+      this.screenState = 'menu';
+    }
+    this.publishHud(false, false);
+  }
+
+  public resetMissionProgress(): void {
+    this.mission.resetProgress();
+    this.audio.setChaseMusic(false);
+    this.publishHud(false, false);
+  }
+
+  public resetPlayer(): void {
+    this.clearActiveVehicleForMissionTransition();
     this.player.reset();
     this.vehicles.forEach((v) => v.reset());
     this.npcs.reset(this.city.groundHeightAt);
     this.traffic.reset();
-    this.audio.updateEngineHum(false, 0, false);
+    this.mission.returnToFreeRoam();
+    this.audio.setChaseMusic(false);
     this.cameraController.snapBehindPlayer(
       this.player.position.x,
       this.player.position.y,
@@ -491,8 +624,12 @@ export class SheruGameEngine {
     this.audio.setMuted(muted);
     if (muted) {
       this.audio.updateEngineHum(false, 0, false);
+      this.audio.setChaseMusic(false);
     } else {
       this.audio.unlock();
+      if (this.screenState === 'playing' && this.mission.isPoliceChaseActive()) {
+        this.audio.setChaseMusic(true);
+      }
     }
   }
 
@@ -650,6 +787,7 @@ export class SheruGameEngine {
       activeDialogue: isDriving ? null : this.npcs.getActiveDialogue(),
       minimapNpcs: this.npcs.getMinimapNpcs(),
       minimapTraffic: this.traffic.getMinimapTraffic(),
+      mission: this.mission.getHudState(),
       notice: this.noticeText,
     });
   }
@@ -732,6 +870,7 @@ export class SheruGameEngine {
     if (Math.abs(this.currentNightFactor - prevNight) > 0.0008) {
       this.city.setNightFactor(this.currentNightFactor);
       this.traffic.setNightFactor(this.currentNightFactor);
+      this.mission.setNightFactor(this.currentNightFactor);
     }
   }
 
@@ -797,6 +936,10 @@ export class SheruGameEngine {
         this.player.position.z - 10,
       );
       this.sunLight.target.position.set(this.player.position.x, 1, this.player.position.z);
+      this.mission.update(
+        dt,
+        this.makeMissionContext(this.player.position.x, this.player.position.z, false),
+      );
       this.city.updateSectionVisibility(
         this.player.position.x,
         this.player.position.z,
@@ -804,194 +947,227 @@ export class SheruGameEngine {
       );
     } else {
       const inputState = this.input.consumeState(dt);
+      const missionPhase = this.mission.getPhase();
+      const missionEnded = missionPhase === 'complete' || missionPhase === 'failed';
 
-      if (inputState.interactQueued) {
-        this.handleInteractToggle();
-      }
-      if (!this.activeVehicle && inputState.talkQueued) {
-        this.npcs.triggerTalk(this.player.position.x, this.player.position.z);
-        this.publishHud(false, false);
-      }
-
-      if (this.activeVehicle) {
-        // --- DRIVING MODE ---
-        const veh = this.activeVehicle;
-        let bumped = false;
-
-        for (let i = 0; i < this.vehicles.length; i++) {
-          const v = this.vehicles[i];
-          const isDriven = v === veh;
-          const res = v.update(
-            dt,
-            isDriven,
-            isDriven
-              ? { throttle: inputState.throttle, brake: inputState.brake, steer: inputState.steer }
-              : this.idleVehicleInput,
-            this.city.colliders,
-            this.vehicles,
-            this.city.groundHeightAt,
-          );
-          if (isDriven && res.bumped) bumped = true;
-        }
-
-        // Safe collision between driven vehicle and nearby AI traffic cars
-        const hitTraffic = this.traffic.resolveEntityCollision(
-          veh.position,
-          veh.config.collisionRadius,
-          () => {
-            veh.forwardSpeed *= 0.35;
-          },
-        );
-        if (hitTraffic) bumped = true;
-
-        if (bumped && this.bumpCooldown <= 0 && Math.abs(veh.forwardSpeed) > 2.2) {
-          this.audio.playBump();
-          this.bumpCooldown = 0.25;
-        }
-
-        // Keep Sheru's vehicle transform synced after traffic push-out
-        veh.group.position.copy(veh.position);
-
-        // Sync Sheru Bhai visually on motorcycle saddle (or keep hidden inside car)
-        if (veh.config.kind === 'bike') {
-          this.player.syncToBikeRider(
-            veh.position,
-            veh.yaw,
-            veh.rig.bodyPivot.rotation.z,
-            veh.steerAngle,
-            dt,
-          );
-        } else {
-          this.player.position.copy(veh.position);
-        }
-
-        this.npcs.update(
+      if (missionEnded) {
+        this.audio.updateEngineHum(false, 0, false);
+        const mx = this.activeVehicle ? this.activeVehicle.position.x : this.player.position.x;
+        const mz = this.activeVehicle ? this.activeVehicle.position.z : this.player.position.z;
+        this.mission.update(
           dt,
-          veh.position.x,
-          veh.position.z,
-          true,
-          this.isLowQuality,
-          this.city.colliders,
-          this.city.groundHeightAt,
+          this.makeMissionContext(mx, mz, this.activeVehicle !== null),
         );
-        this.traffic.update(
-          dt,
-          veh.position.x,
-          veh.position.z,
-          this.isLowQuality,
-          this.trafficLights,
-        );
-
-        this.audio.updateEngineHum(
-          true,
-          Math.min(1, Math.abs(veh.forwardSpeed) / veh.config.maxForwardSpeed),
-          veh.config.kind === 'bike',
-        );
-
-        this.cameraController.updateVehicleFollow(
-          dt,
-          veh.position.x,
-          veh.position.y,
-          veh.position.z,
-          veh.yaw,
-          veh.forwardSpeed,
-          veh.config.kind === 'bike',
-          inputState.lookDeltaX,
-          inputState.lookDeltaY,
-          inputState.zoomDelta,
-          this.city.colliders,
-          this.camera,
-        );
-
-        this.sunLight.position.set(
-          veh.position.x + this.activeSunOffset.x,
-          this.activeSunOffset.y,
-          veh.position.z + this.activeSunOffset.z,
-        );
-        this.sunLight.target.position.set(veh.position.x, 0, veh.position.z);
-        this.city.updateSectionVisibility(veh.position.x, veh.position.z, this.isLowQuality);
       } else {
-        // --- ON-FOOT MODE ---
-        const res = this.player.update(
-          dt,
-          inputState,
-          this.cameraController.yaw,
-          this.city.colliders,
-          this.city.groundHeightAt,
-        );
-        this.resolvePlayerVsVehicles();
-        this.npcs.resolvePlayerCollision(this.player.position, 0.5);
-        this.traffic.resolveEntityCollision(this.player.position, 0.55);
-        this.player.group.position.copy(this.player.position);
+        if (inputState.interactQueued) {
+          this.handleInteractToggle();
+        }
+        if (!this.activeVehicle && inputState.talkQueued) {
+          this.npcs.triggerTalk(this.player.position.x, this.player.position.z);
+          this.publishHud(false, false);
+        }
 
-        // Keep parked vehicles resting solidly with natural coasting if bumped
-        for (let i = 0; i < this.vehicles.length; i++) {
-          this.vehicles[i].update(
+        const handleMissionPhase = (payload: MissionPhaseCallbackPayload) => {
+          this.audio.setChaseMusic(false);
+          this.audio.updateEngineHum(false, 0, false);
+          if (payload.phase === 'complete') {
+            this.audio.playMissionComplete();
+          } else if (payload.phase === 'failed') {
+            this.audio.playMissionFailed();
+          }
+          this.publishHud(false, false);
+        };
+
+        if (this.activeVehicle) {
+          // --- DRIVING MODE ---
+          const veh = this.activeVehicle;
+          let bumped = false;
+
+          for (let i = 0; i < this.vehicles.length; i++) {
+            const v = this.vehicles[i];
+            const isDriven = v === veh;
+            const res = v.update(
+              dt,
+              isDriven,
+              isDriven
+                ? { throttle: inputState.throttle, brake: inputState.brake, steer: inputState.steer }
+                : this.idleVehicleInput,
+              this.city.colliders,
+              this.vehicles,
+              this.city.groundHeightAt,
+            );
+            if (isDriven && res.bumped) bumped = true;
+          }
+
+          // Safe collision between driven vehicle and nearby AI traffic cars
+          const hitTraffic = this.traffic.resolveEntityCollision(
+            veh.position,
+            veh.config.collisionRadius,
+            () => {
+              veh.forwardSpeed *= 0.35;
+            },
+          );
+          if (hitTraffic) bumped = true;
+
+          if (bumped && this.bumpCooldown <= 0 && Math.abs(veh.forwardSpeed) > 2.2) {
+            this.audio.playBump();
+            this.bumpCooldown = 0.25;
+          }
+
+          // Keep Sheru's vehicle transform synced after traffic push-out
+          veh.group.position.copy(veh.position);
+
+          // Sync Sheru Bhai visually on motorcycle saddle (or keep hidden inside car)
+          if (veh.config.kind === 'bike') {
+            this.player.syncToBikeRider(
+              veh.position,
+              veh.yaw,
+              veh.rig.bodyPivot.rotation.z,
+              veh.steerAngle,
+              dt,
+            );
+          } else {
+            this.player.position.copy(veh.position);
+          }
+
+          this.npcs.update(
             dt,
-            false,
-            this.idleVehicleInput,
+            veh.position.x,
+            veh.position.z,
+            true,
+            this.isLowQuality,
             this.city.colliders,
-            this.vehicles,
             this.city.groundHeightAt,
           );
+          this.traffic.update(
+            dt,
+            veh.position.x,
+            veh.position.z,
+            this.isLowQuality,
+            this.trafficLights,
+          );
+          this.mission.update(
+            dt,
+            this.makeMissionContext(veh.position.x, veh.position.z, true),
+            handleMissionPhase,
+          );
+
+          this.audio.updateEngineHum(
+            true,
+            Math.min(1, Math.abs(veh.forwardSpeed) / veh.config.maxForwardSpeed),
+            veh.config.kind === 'bike',
+          );
+
+          this.cameraController.updateVehicleFollow(
+            dt,
+            veh.position.x,
+            veh.position.y,
+            veh.position.z,
+            veh.yaw,
+            veh.forwardSpeed,
+            veh.config.kind === 'bike',
+            inputState.lookDeltaX,
+            inputState.lookDeltaY,
+            inputState.zoomDelta,
+            this.city.colliders,
+            this.camera,
+          );
+
+          this.sunLight.position.set(
+            veh.position.x + this.activeSunOffset.x,
+            this.activeSunOffset.y,
+            veh.position.z + this.activeSunOffset.z,
+          );
+          this.sunLight.target.position.set(veh.position.x, 0, veh.position.z);
+          this.city.updateSectionVisibility(veh.position.x, veh.position.z, this.isLowQuality);
+        } else {
+          // --- ON-FOOT MODE ---
+          const res = this.player.update(
+            dt,
+            inputState,
+            this.cameraController.yaw,
+            this.city.colliders,
+            this.city.groundHeightAt,
+          );
+          this.resolvePlayerVsVehicles();
+          this.npcs.resolvePlayerCollision(this.player.position, 0.5);
+          this.traffic.resolveEntityCollision(this.player.position, 0.55);
+          this.player.group.position.copy(this.player.position);
+
+          // Keep parked vehicles resting solidly with natural coasting if bumped
+          for (let i = 0; i < this.vehicles.length; i++) {
+            this.vehicles[i].update(
+              dt,
+              false,
+              this.idleVehicleInput,
+              this.city.colliders,
+              this.vehicles,
+              this.city.groundHeightAt,
+            );
+          }
+
+          this.npcs.update(
+            dt,
+            this.player.position.x,
+            this.player.position.z,
+            false,
+            this.isLowQuality,
+            this.city.colliders,
+            this.city.groundHeightAt,
+          );
+          this.traffic.update(
+            dt,
+            this.player.position.x,
+            this.player.position.z,
+            this.isLowQuality,
+            this.trafficLights,
+          );
+          this.mission.update(
+            dt,
+            this.makeMissionContext(this.player.position.x, this.player.position.z, false),
+            handleMissionPhase,
+          );
+
+          this.nearbyVehicle = this.findClosestEnterableVehicle();
+          isMoving = res.isMoving;
+          isRunning = res.isRunning;
+
+          if (res.stepEvent) {
+            this.audio.playFootstep(res.isRunning);
+          }
+          if (res.jumpedEvent) {
+            this.audio.playJump();
+          }
+          if (res.landedEvent) {
+            this.audio.playLand();
+          }
+
+          this.cameraController.updateFollow(
+            dt,
+            this.player.position.x,
+            this.player.position.y,
+            this.player.position.z,
+            res.isGrounded,
+            res.isRunning,
+            inputState.lookDeltaX,
+            inputState.lookDeltaY,
+            inputState.zoomDelta,
+            this.city.colliders,
+            this.camera,
+          );
+
+          this.sunLight.position.set(
+            this.player.position.x + this.activeSunOffset.x,
+            this.activeSunOffset.y,
+            this.player.position.z + this.activeSunOffset.z,
+          );
+          this.sunLight.target.position.set(this.player.position.x, 0, this.player.position.z);
+          this.city.updateSectionVisibility(
+            this.player.position.x,
+            this.player.position.z,
+            this.isLowQuality,
+          );
         }
-
-        this.npcs.update(
-          dt,
-          this.player.position.x,
-          this.player.position.z,
-          false,
-          this.isLowQuality,
-          this.city.colliders,
-          this.city.groundHeightAt,
-        );
-        this.traffic.update(
-          dt,
-          this.player.position.x,
-          this.player.position.z,
-          this.isLowQuality,
-          this.trafficLights,
-        );
-
-        this.nearbyVehicle = this.findClosestEnterableVehicle();
-        isMoving = res.isMoving;
-        isRunning = res.isRunning;
-
-        if (res.stepEvent) {
-          this.audio.playFootstep(res.isRunning);
-        }
-        if (res.jumpedEvent) {
-          this.audio.playJump();
-        }
-        if (res.landedEvent) {
-          this.audio.playLand();
-        }
-
-        this.cameraController.updateFollow(
-          dt,
-          this.player.position.x,
-          this.player.position.y,
-          this.player.position.z,
-          res.isGrounded,
-          res.isRunning,
-          inputState.lookDeltaX,
-          inputState.lookDeltaY,
-          inputState.zoomDelta,
-          this.city.colliders,
-          this.camera,
-        );
-
-        this.sunLight.position.set(
-          this.player.position.x + this.activeSunOffset.x,
-          this.activeSunOffset.y,
-          this.player.position.z + this.activeSunOffset.z,
-        );
-        this.sunLight.target.position.set(this.player.position.x, 0, this.player.position.z);
-        this.city.updateSectionVisibility(
-          this.player.position.x,
-          this.player.position.z,
-          this.isLowQuality,
-        );
       }
     }
 
@@ -1025,6 +1201,7 @@ export class SheruGameEngine {
     this.npcs.dispose();
     this.trafficLights.dispose();
     this.traffic.dispose();
+    this.mission.dispose();
     this.player.dispose();
     this.city.dispose();
     this.textures.dispose();

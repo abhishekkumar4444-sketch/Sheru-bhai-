@@ -103,6 +103,185 @@ export class ProceduralAudio {
 
   private engineOsc: OscillatorNode | null = null;
   private engineGain: GainNode | null = null;
+  private musicTimer: number | null = null;
+  private musicStep = 0;
+
+  public setChaseMusic(active: boolean): void {
+    if (!active || this.muted) {
+      if (this.musicTimer !== null) {
+        window.clearInterval(this.musicTimer);
+        this.musicTimer = null;
+      }
+      return;
+    }
+    if (this.musicTimer !== null) return;
+
+    this.unlock();
+    const bassLine = [110, 110, 130.8, 146.8, 110, 110, 164.8, 146.8];
+    const leadLine = [440, 0, 523.3, 493.9, 440, 0, 392, 440];
+
+    this.musicTimer = window.setInterval(() => {
+      if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+      const now = this.ctx.currentTime;
+      const step = this.musicStep % bassLine.length;
+      this.musicStep += 1;
+
+      // Punchy arcade bass pulse
+      const bass = this.ctx.createOscillator();
+      const bGain = this.ctx.createGain();
+      bass.type = 'triangle';
+      bass.frequency.setValueAtTime(bassLine[step], now);
+      bGain.gain.setValueAtTime(0.0001, now);
+      bGain.gain.linearRampToValueAtTime(0.036, now + 0.015);
+      bGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.19);
+      bass.connect(bGain);
+      bGain.connect(this.ctx.destination);
+      bass.start(now);
+      bass.stop(now + 0.21);
+
+      // Upbeat playful synth lead
+      const leadFreq = leadLine[step];
+      if (leadFreq > 0) {
+        const lead = this.ctx.createOscillator();
+        const lGain = this.ctx.createGain();
+        lead.type = 'square';
+        lead.frequency.setValueAtTime(leadFreq, now);
+        lGain.gain.setValueAtTime(0.0001, now);
+        lGain.gain.linearRampToValueAtTime(0.012, now + 0.01);
+        lGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+        lead.connect(lGain);
+        lGain.connect(this.ctx.destination);
+        lead.start(now);
+        lead.stop(now + 0.15);
+      }
+
+      // Subtle playful arcade siren whoop every 2 bars
+      if (this.musicStep % 16 === 1) {
+        this.playSirenWhoop();
+      }
+    }, 220);
+  }
+
+  public playSirenWhoop(): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(840, now + 0.22);
+    osc.frequency.exponentialRampToValueAtTime(540, now + 0.44);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.024, now + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.46);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.48);
+  }
+
+  public playMissionStart(): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const notes = [392, 523.3, 659.3];
+    notes.forEach((freq, i) => {
+      if (!this.ctx) return;
+      const t = this.ctx.currentTime + i * 0.09;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(0.055, t + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.17);
+    });
+  }
+
+  public playMissionComplete(): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const notes = [523.3, 659.3, 784, 1046.5];
+    notes.forEach((freq, i) => {
+      if (!this.ctx) return;
+      const t = this.ctx.currentTime + i * 0.1;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(0.065, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
+  }
+
+  public playMissionFailed(): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    // Playful comic descending notes
+    const notes = [330, 293.7, 261.6, 220];
+    notes.forEach((freq, i) => {
+      if (!this.ctx) return;
+      const t = this.ctx.currentTime + i * 0.13;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(0.032, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.22);
+    });
+  }
+
+  public playCoinPickup(): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const notes = [880, 1174.7];
+    notes.forEach((freq, i) => {
+      if (!this.ctx) return;
+      const t = now + i * 0.055;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(0.05, t + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.17);
+    });
+  }
+
+  public playCheckpoint(): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const notes = [523.3, 659.3, 784];
+    notes.forEach((freq, i) => {
+      if (!this.ctx) return;
+      const t = now + i * 0.05;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(0.055, t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.19);
+    });
+  }
 
   public updateEngineHum(active: boolean, speedRatio: number, isBike: boolean): void {
     if (this.muted || !active || !this.ctx || this.ctx.state !== 'running') {
@@ -135,6 +314,7 @@ export class ProceduralAudio {
   }
 
   public dispose(): void {
+    this.setChaseMusic(false);
     if (this.engineOsc) {
       try {
         this.engineOsc.stop();

@@ -6,8 +6,11 @@ import {
   Car,
   ChevronLeft,
   ChevronRight,
+  Coins,
   Crosshair,
+  Flag,
   Home,
+  ListChecks,
   Lock,
   LogOut,
   MessageCircle,
@@ -15,18 +18,22 @@ import {
   Moon,
   Plus,
   RotateCcw,
+  ShieldAlert,
   SlidersHorizontal,
   Sun,
   Sunset,
+  Trophy,
   Volume2,
   VolumeX,
   X,
   Zap,
 } from 'lucide-react';
 import { MiniMap } from './components/MiniMap';
+import { MissionListModal } from './components/MissionListModal';
 import { VirtualJoystick } from './components/VirtualJoystick';
 import { MAX_CAMERA_ZOOM, MIN_CAMERA_ZOOM } from './game/cameraController';
 import { SheruGameEngine } from './game/engine';
+import { MISSION_DURATION_SECONDS, MISSION_START_POS } from './game/mission/policeChaseMission';
 import type {
   CameraViewMode,
   ControlSettings,
@@ -34,6 +41,7 @@ import type {
   GraphicsQuality,
   HudSnapshot,
   MinimapData,
+  MissionId,
   TimeOfDayMode,
 } from './game/types';
 
@@ -89,6 +97,31 @@ const INITIAL_HUD: HudSnapshot = {
   activeDialogue: null,
   minimapNpcs: [],
   minimapTraffic: [],
+  mission: {
+    phase: 'idle',
+    activeId: null,
+    title: 'Police Chase Challenge',
+    objective: 'Follow colored markers on the minimap to start missions',
+    progressLabel: '0/5 Done',
+    progressCurrent: 0,
+    progressTotal: 5,
+    timeRemaining: MISSION_DURATION_SECONDS,
+    duration: MISSION_DURATION_SECONDS,
+    caughtRatio: 0,
+    nearStart: false,
+    nearbyMission: null,
+    startPos: MISSION_START_POS,
+    eventBanner: null,
+    policeCount: 0,
+    minimapUnits: [],
+    minimapMarkers: [],
+    minimapTargets: [],
+    coins: 0,
+    completedCount: 0,
+    totalCount: 5,
+    missionList: [],
+    lastReward: null,
+  },
   notice: null,
 };
 
@@ -99,6 +132,13 @@ const ANIM_LABELS = {
   jump: 'Jumping',
 } as const;
 
+function formatTimer(seconds: number): string {
+  const clamped = Math.max(0, Math.ceil(seconds));
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
 export default function App() {
   const canvasHostRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<SheruGameEngine | null>(null);
@@ -108,6 +148,7 @@ export default function App() {
   const [autoDayNight, setAutoDayNight] = useState(false);
   const [cameraView, setCameraView] = useState<CameraViewMode>('mid');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [missionsOpen, setMissionsOpen] = useState(false);
   const [settings, setSettings] = useState<ControlSettings>(() => loadControlSettings());
   const [muted, setMuted] = useState(false);
   const [runLocked, setRunLocked] = useState(false);
@@ -206,10 +247,7 @@ export default function App() {
     engineRef.current?.setScreenState('playing');
   }, [hud.districtName, hud.districtSubtitle]);
 
-  const handleReturnMenu = useCallback(() => {
-    setScreen('menu');
-    setSettingsOpen(false);
-    setLocationBanner(null);
+  const clearHeldControls = useCallback(() => {
     setRunLocked(false);
     setRunHeld(false);
     setGasHeld(false);
@@ -218,8 +256,81 @@ export default function App() {
     setSteerRightHeld(false);
     engineRef.current?.setRunLocked(false);
     engineRef.current?.setTouchRunHold(false);
-    engineRef.current?.setScreenState('menu');
+    engineRef.current?.setTouchThrottle(false);
+    engineRef.current?.setTouchBrake(false);
+    engineRef.current?.setTouchSteerLeft(false);
+    engineRef.current?.setTouchSteerRight(false);
   }, []);
+
+  const handleReturnMenu = useCallback(() => {
+    setScreen('menu');
+    setSettingsOpen(false);
+    setMissionsOpen(false);
+    setLocationBanner(null);
+    clearHeldControls();
+    engineRef.current?.quitMission(true);
+  }, [clearHeldControls]);
+
+  const handleStartMission = useCallback((e?: React.PointerEvent<HTMLButtonElement>) => {
+    e?.stopPropagation();
+    setSettingsOpen(false);
+    setMissionsOpen(false);
+    engineRef.current?.startMission();
+  }, []);
+
+  const handleStartMissionById = useCallback(
+    (id: MissionId) => {
+      setSettingsOpen(false);
+      setMissionsOpen(false);
+      setLocationBanner(null);
+      clearHeldControls();
+      engineRef.current?.startMissionById(id);
+    },
+    [clearHeldControls],
+  );
+
+  const handleRestartMission = useCallback(() => {
+    setSettingsOpen(false);
+    setMissionsOpen(false);
+    setLocationBanner(null);
+    clearHeldControls();
+    engineRef.current?.restartMission();
+  }, [clearHeldControls]);
+
+  const handleFreeRoamFromMission = useCallback(() => {
+    setSettingsOpen(false);
+    setMissionsOpen(false);
+    setLocationBanner(null);
+    clearHeldControls();
+    engineRef.current?.returnToFreeRoam();
+  }, [clearHeldControls]);
+
+  const handleResetProgress = useCallback(() => {
+    engineRef.current?.resetMissionProgress();
+  }, []);
+
+  const handleQuitMissionToMenu = useCallback(() => {
+    setScreen('menu');
+    setSettingsOpen(false);
+    setMissionsOpen(false);
+    setLocationBanner(null);
+    clearHeldControls();
+    engineRef.current?.quitMission(true);
+  }, [clearHeldControls]);
+
+  // Keyboard shortcut: M starts the nearby mission when approaching an unlocked marker
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (screen !== 'playing' || e.repeat) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (e.code === 'KeyM') {
+        engineRef.current?.startMission();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [screen]);
 
   const handleToggleQuality = useCallback(() => {
     setQuality((prev) => {
@@ -387,9 +498,13 @@ export default function App() {
         <div className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-between bg-gradient-to-t from-[#0d141b]/88 via-[#0d141b]/28 to-[#0d141b]/50 px-6 py-8 sm:px-12 sm:py-12">
           <div className="flex items-start justify-between">
             <p className="text-xs font-medium tracking-wider text-amber-200/95">
-              Part 6 · NPCs &amp; Traffic System
+              Part 8 · Mission System &amp; Level Progression
             </p>
             <div className="pointer-events-auto flex items-center gap-2">
+              <div className="flex items-center gap-1.5 rounded-md border border-amber-300/40 bg-[#0f1720]/80 px-2.5 py-1.5 text-xs font-bold text-amber-200 tabular-nums">
+                <Coins className="h-3.5 w-3.5 text-amber-300" />
+                <span>{hud.mission.coins}</span>
+              </div>
               <button
                 type="button"
                 onClick={handleCycleTimeOfDay}
@@ -421,7 +536,7 @@ export default function App() {
             </h1>
 
             <p className="mt-4 max-w-md text-sm leading-relaxed text-slate-200 sm:text-base">
-              Roam the living city with pedestrians across Market Bazaar, City Park, and Residential Colony, automatic traffic obeying signals, parked cars, and short Hindi chats.
+              Complete 5 unlockable city missions — Police Chase, City Delivery, Car Driving Challenge, Coin Collection, and City Time Trial — earn coins, and keep exploring with saved progress.
             </p>
 
             <div className="pointer-events-auto mt-7 flex flex-wrap items-center gap-4">
@@ -432,10 +547,13 @@ export default function App() {
               >
                 PLAY
               </button>
+              <span className="rounded-md border border-white/20 bg-[#0f1720]/75 px-3 py-2 text-xs font-semibold text-amber-200">
+                Progress: {hud.mission.completedCount}/{hud.mission.totalCount} Missions
+              </span>
             </div>
 
             <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-200/90">
-              <span>On Foot: Joystick / WASD · T Talk · F Enter Vehicle</span>
+              <span>On Foot: Joystick / WASD · T Talk · F Vehicle · M Start Mission</span>
               <span aria-hidden="true">·</span>
               <span>Driving: Gas / Brake / Steer · Exit Button</span>
             </div>
@@ -465,6 +583,37 @@ export default function App() {
 
             <div className="pointer-events-auto relative flex flex-col items-end gap-2">
               <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+                {/* Coins Wallet */}
+                <div
+                  title="Collected coins"
+                  className="flex h-9 items-center gap-1 rounded-md border border-amber-300/45 bg-[#0f1720]/86 px-2.5 text-xs font-bold tabular-nums text-amber-200 whitespace-nowrap shrink-0"
+                >
+                  <Coins className="h-3.5 w-3.5 text-amber-300" />
+                  <span>{hud.mission.coins}</span>
+                </div>
+
+                {/* Mission List Button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    setMissionsOpen((o) => !o);
+                  }}
+                  title="Open mission list"
+                  aria-label="Open mission list"
+                  className={`cursor-pointer flex h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    missionsOpen
+                      ? 'border-amber-200 bg-[#e07136] text-white'
+                      : 'border-amber-300/45 bg-[#0f1720]/84 text-amber-100 hover:bg-[#1c2834]'
+                  }`}
+                >
+                  <ListChecks className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Missions</span>
+                  <span className="tabular-nums text-[11px] opacity-90">
+                    {hud.mission.completedCount}/{hud.mission.totalCount}
+                  </span>
+                </button>
+
                 <button
                   type="button"
                   onClick={handleCycleTimeOfDay}
@@ -689,8 +838,76 @@ export default function App() {
             </div>
           </div>
 
-          {/* Non-blocking Location Entry Banner (upper-center) */}
-          {locationBanner && (
+          {/* Active Mission Name, Objective, Progress & Timer */}
+          {hud.mission.phase === 'active' && (
+            <div className="pointer-events-none absolute top-3 left-1/2 z-20 flex w-[min(92vw,360px)] -translate-x-1/2 flex-col items-center gap-2 sm:top-4">
+              <div className="w-full rounded-lg border border-amber-300/60 bg-[#0d141c]/90 px-3.5 py-2 text-white shadow-xl">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-amber-200">
+                    {hud.mission.activeId === 'police_chase' && (
+                      <>
+                        <span className="h-2 w-2 shrink-0 rounded-full bg-red-500" aria-hidden="true" />
+                        <span className="h-2 w-2 shrink-0 rounded-full bg-sky-400" aria-hidden="true" />
+                      </>
+                    )}
+                    <span className="truncate">{hud.mission.title}</span>
+                  </div>
+                  <div
+                    className={`shrink-0 font-display text-2xl font-extrabold leading-none tabular-nums ${
+                      hud.mission.timeRemaining <= 10 ? 'text-amber-300' : 'text-white'
+                    }`}
+                  >
+                    {formatTimer(hud.mission.timeRemaining)}
+                  </div>
+                </div>
+                <p className="mt-1 text-center text-xs font-medium text-slate-100">
+                  {hud.mission.objective}
+                </p>
+                <div className="mt-1.5 flex items-center justify-between text-[11px]">
+                  <span className="font-semibold text-amber-200/95 tabular-nums">
+                    {hud.mission.progressLabel}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleFreeRoamFromMission}
+                    className="pointer-events-auto cursor-pointer rounded border border-white/20 bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-white/90 hover:bg-white/20"
+                  >
+                    Free Roam
+                  </button>
+                </div>
+                {hud.mission.caughtRatio > 0.04 && (
+                  <div className="mt-1.5">
+                    <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-red-200">
+                      <span>Close Call!</span>
+                      <span className="tabular-nums">
+                        {Math.round(hud.mission.caughtRatio * 100)}%
+                      </span>
+                    </div>
+                    <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+                      <div
+                        className="h-full bg-red-500 transition-[width] duration-75"
+                        style={{ width: `${Math.min(100, Math.round(hud.mission.caughtRatio * 100))}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {hud.mission.eventBanner && (
+                <div className="w-full rounded-md border border-sky-300/40 bg-[#101c2a]/92 px-3 py-1.5 text-center shadow-lg">
+                  <span className="text-[11px] font-bold text-amber-300">
+                    {hud.mission.eventBanner.speaker}:{' '}
+                  </span>
+                  <span className="text-xs font-medium text-slate-100">
+                    “{hud.mission.eventBanner.line}”
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Non-blocking Location Entry Banner (upper-center, hidden during mission/overlays) */}
+          {locationBanner && hud.mission.phase === 'idle' && (
             <div
               className={`pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 rounded-md border border-amber-200/35 bg-[#0e151d]/88 px-5 py-2 text-center shadow-lg transition-all duration-300 ${
                 locationBanner.visible
@@ -704,6 +921,26 @@ export default function App() {
               <div className="text-[11px] font-medium tracking-wide text-white/85">
                 {locationBanner.subtitle}
               </div>
+            </div>
+          )}
+
+          {/* Shared Start Mission Button (works both on foot AND while driving) */}
+          {hud.mission.phase === 'idle' && hud.mission.nearStart && hud.mission.nearbyMission && (
+            <div className="pointer-events-none absolute bottom-32 left-1/2 z-20 -translate-x-1/2 sm:bottom-36">
+              <button
+                type="button"
+                onPointerDown={handleStartMission}
+                className="pointer-events-auto cursor-pointer flex items-center gap-2 rounded-md border-2 border-amber-200 bg-[#b83227] px-4 py-2 font-display text-xl font-bold tracking-wider text-white shadow-xl transition-transform hover:bg-[#cf3b2f] active:scale-95 whitespace-nowrap"
+              >
+                <Flag className="h-5 w-5 text-amber-200" />
+                <span>Start {hud.mission.nearbyMission.title}</span>
+                <span className="rounded bg-black/30 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-amber-200 tabular-nums">
+                  +{hud.mission.nearbyMission.rewardCoins}
+                </span>
+                <span className="rounded bg-black/30 px-1.5 py-0.5 font-sans text-[11px] font-semibold">
+                  M
+                </span>
+              </button>
             </div>
           )}
 
@@ -808,7 +1045,9 @@ export default function App() {
                   <span aria-hidden="true">·</span>
                   <span>T Talk</span>
                   <span aria-hidden="true">·</span>
-                  <span>F Enter Vehicle</span>
+                  <span>F Vehicle</span>
+                  <span aria-hidden="true">·</span>
+                  <span>M Mission</span>
                 </div>
               </div>
 
@@ -959,6 +1198,134 @@ export default function App() {
                 </div>
               </div>
             </div>
+          )}
+
+          {/* Mission Complete / Failed End Screen Overlays */}
+          {(hud.mission.phase === 'complete' || hud.mission.phase === 'failed') && (
+            <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-[#0a1017]/82 px-5">
+              <div
+                className={`w-full max-w-sm rounded-xl border-2 bg-[#0d141c]/96 p-6 text-center text-white shadow-2xl ${
+                  hud.mission.phase === 'complete'
+                    ? 'border-amber-300/80'
+                    : 'border-red-400/80'
+                }`}
+              >
+                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-white/10">
+                  {hud.mission.phase === 'complete' ? (
+                    <Trophy className="h-8 w-8 text-amber-300" />
+                  ) : (
+                    <ShieldAlert className="h-8 w-8 text-red-400" />
+                  )}
+                </div>
+
+                <h2
+                  className={`mt-3 font-display text-4xl font-extrabold tracking-wide ${
+                    hud.mission.phase === 'complete' ? 'text-amber-300' : 'text-red-400'
+                  }`}
+                >
+                  {hud.mission.phase === 'complete' ? 'MISSION COMPLETE' : 'MISSION FAILED'}
+                </h2>
+
+                <p className="mt-1 text-xs font-semibold uppercase tracking-wider text-white/65">
+                  {hud.mission.title}
+                </p>
+
+                {hud.mission.eventBanner && (
+                  <div className="mt-4 rounded-lg border border-white/15 bg-white/5 px-3.5 py-2.5 text-sm leading-relaxed text-slate-100">
+                    <span className="font-bold text-amber-200">
+                      {hud.mission.eventBanner.speaker}:{' '}
+                    </span>
+                    “{hud.mission.eventBanner.line}”
+                  </div>
+                )}
+
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-5 text-xs text-white/80">
+                  <div>
+                    <div className="uppercase tracking-wider text-white/50">Time</div>
+                    <div className="mt-0.5 font-display text-2xl font-bold tabular-nums text-white">
+                      {hud.mission.phase === 'complete'
+                        ? `${Math.max(1, hud.mission.duration - hud.mission.timeRemaining)}s`
+                        : `${Math.max(0, Math.round(hud.mission.duration - hud.mission.timeRemaining))}s / ${hud.mission.duration}s`}
+                    </div>
+                  </div>
+                  {hud.mission.phase === 'complete' && hud.mission.lastReward && (
+                    <div>
+                      <div className="uppercase tracking-wider text-white/50">Reward</div>
+                      <div className="mt-0.5 flex items-center justify-center gap-1 font-display text-2xl font-bold tabular-nums text-amber-300">
+                        <Coins className="h-5 w-5" />
+                        <span>
+                          +{hud.mission.lastReward.awardedCoins + hud.mission.lastReward.pickupCoins}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {hud.mission.phase === 'complete' && hud.mission.lastReward?.unlockedNextTitle && (
+                  <div className="mt-3 rounded-md border border-emerald-400/45 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200">
+                    Unlocked: {hud.mission.lastReward.unlockedNextTitle}
+                  </div>
+                )}
+
+                <div className="mt-6 flex flex-col gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleRestartMission}
+                    className="cursor-pointer flex w-full items-center justify-center gap-2 rounded-md bg-[#e07136] px-4 py-2.5 font-display text-xl font-bold tracking-wider text-white transition-colors hover:bg-[#ee7e43] active:scale-[0.98]"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                    <span>Restart Mission</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleFreeRoamFromMission}
+                    className="cursor-pointer w-full rounded-md border border-amber-200/45 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-100 transition-colors hover:bg-amber-500/25"
+                  >
+                    Return to Free Roam
+                  </button>
+
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleFreeRoamFromMission();
+                        setMissionsOpen(true);
+                      }}
+                      className="cursor-pointer flex flex-1 items-center justify-center gap-1.5 rounded-md border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+                    >
+                      <ListChecks className="h-3.5 w-3.5" />
+                      <span>Missions</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleQuitMissionToMenu}
+                      className="cursor-pointer flex flex-1 items-center justify-center gap-1.5 rounded-md border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+                    >
+                      <Home className="h-3.5 w-3.5" />
+                      <span>Main Menu</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Mission List Modal (Locked / Available / Completed + Coins + Saved Progress) */}
+          {missionsOpen && (
+            <MissionListModal
+              missions={hud.mission.missionList}
+              coins={hud.mission.coins}
+              completedCount={hud.mission.completedCount}
+              totalCount={hud.mission.totalCount}
+              activeMissionId={hud.mission.phase === 'active' ? hud.mission.activeId : null}
+              onStartMission={handleStartMissionById}
+              onCancelActive={() => {
+                handleFreeRoamFromMission();
+              }}
+              onResetProgress={handleResetProgress}
+              onClose={() => setMissionsOpen(false)}
+            />
           )}
         </div>
       )}
