@@ -238,7 +238,7 @@ export function MiniMap({ data, hud }: MiniMapProps) {
         ref={canvasRef}
         width={SIZE}
         height={SIZE}
-        className="block h-[104px] w-[104px] sm:h-[124px] sm:w-[124px]"
+        className="block h-[88px] w-[88px] sm:h-[108px] sm:w-[108px] lg:h-[124px] lg:w-[124px]"
       />
       <span className="pointer-events-none absolute top-1 left-1/2 -translate-x-1/2 text-[9px] font-bold tracking-wider text-white/85">
         N

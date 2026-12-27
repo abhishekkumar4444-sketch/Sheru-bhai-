@@ -1,6 +1,6 @@
 export type GameScreenState = 'menu' | 'playing';
 
-export type GraphicsQuality = 'balanced' | 'low';
+export type GraphicsQuality = 'low' | 'medium' | 'high';
 
 export type TimeOfDayMode = 'day' | 'sunset' | 'night';
 

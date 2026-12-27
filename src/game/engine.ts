@@ -156,7 +156,10 @@ export class SheruGameEngine {
   private noticeText: string | null = null;
   private noticeTimer = 0;
   private bumpCooldown = 0;
-  private isLowQuality = false;
+  private quality: GraphicsQuality = 'medium';
+  private paused = false;
+  private backgroundPaused = false;
+  private lastLowFrameAt = 0;
 
   // Time-of-day lighting state (zero per-frame allocations)
   private timeOfDay: TimeOfDayMode = 'day';
@@ -195,15 +198,30 @@ export class SheruGameEngine {
   private readonly idleVehicleInput = { throttle: 0, brake: 0, steer: 0 };
 
   private readonly onResizeBound = (): void => this.handleResize();
+  private readonly onVisibilityChangeBound = (): void => {
+    this.setBackgroundPaused(document.hidden);
+  };
+  private readonly onPageHideBound = (): void => {
+    this.setBackgroundPaused(true);
+  };
+  private readonly onPageShowBound = (): void => {
+    this.setBackgroundPaused(document.hidden);
+  };
   private readonly onContextLostBound = (e: Event): void => {
     e.preventDefault();
     this.contextLost = true;
+    this.input.clearHeldInputs();
+    this.audio.updateEngineHum(false, 0, false);
+    this.audio.setChaseMusic(false);
     this.callbacks.onContextLost(true);
   };
   private readonly onContextRestoredBound = (): void => {
     this.contextLost = false;
     this.callbacks.onContextLost(false);
-    this.scheduleNextFrame();
+    if (!this.isLoopSuspended()) {
+      this.clock.getDelta();
+      this.scheduleNextFrame();
+    }
   };
 
   constructor(host: HTMLElement, callbacks: EngineCallbacks) {
@@ -332,8 +350,16 @@ export class SheruGameEngine {
     }
 
     window.addEventListener('resize', this.onResizeBound);
+    document.addEventListener('visibilitychange', this.onVisibilityChangeBound);
+    window.addEventListener('pagehide', this.onPageHideBound);
+    window.addEventListener('pageshow', this.onPageShowBound);
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLostBound, false);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestoredBound, false);
+
+    // Default to Medium on coarse-pointer Android devices for balanced visuals & steady frame pacing
+    const isTouchDevice =
+      typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    this.setQuality(this.isSoftwareGl ? 'low' : isTouchDevice ? 'medium' : 'high');
 
     this.publishHud(false, false);
     this.clock.start();
@@ -410,18 +436,92 @@ export class SheruGameEngine {
     this.autoCycleTimer = 0;
   }
 
+  private isLoopSuspended(): boolean {
+    return this.disposed || this.contextLost || this.paused || this.backgroundPaused;
+  }
+
+  private cancelScheduledFrame(): void {
+    cancelAnimationFrame(this.frameId);
+    window.clearTimeout(this.frameId);
+    this.frameId = 0;
+  }
+
+  private setBackgroundPaused(hidden: boolean): void {
+    if (this.backgroundPaused === hidden) return;
+    this.backgroundPaused = hidden;
+    if (hidden) {
+      this.cancelScheduledFrame();
+      this.input.clearHeldInputs();
+      this.audio.updateEngineHum(false, 0, false);
+      this.audio.setChaseMusic(false);
+    } else if (!this.isLoopSuspended()) {
+      this.clock.getDelta();
+      if (this.screenState === 'playing' && this.mission.isPoliceChaseActive()) {
+        this.audio.setChaseMusic(true);
+      }
+      this.scheduleNextFrame();
+    }
+  }
+
+  public setPaused(paused: boolean): void {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    if (paused) {
+      this.cancelScheduledFrame();
+      this.input.clearHeldInputs();
+      this.audio.updateEngineHum(false, 0, false);
+      this.audio.setChaseMusic(false);
+    } else if (!this.isLoopSuspended()) {
+      this.clock.getDelta();
+      if (this.screenState === 'playing' && this.mission.isPoliceChaseActive()) {
+        this.audio.setChaseMusic(true);
+      }
+      this.scheduleNextFrame();
+    }
+  }
+
+  public isPaused(): boolean {
+    return this.paused;
+  }
+
   public setQuality(quality: GraphicsQuality): void {
-    this.isLowQuality = quality === 'low' || this.isSoftwareGl;
-    this.renderer.setPixelRatio(
-      this.isLowQuality ? 1 : Math.min(window.devicePixelRatio || 1, 1.75),
-    );
-    this.renderer.shadowMap.enabled = !this.isLowQuality;
-    this.sunLight.castShadow = !this.isLowQuality;
+    const effectiveQuality: GraphicsQuality = this.isSoftwareGl ? 'low' : quality;
+    this.quality = effectiveQuality;
+
+    const dpr = window.devicePixelRatio || 1;
+    const pixelRatio =
+      effectiveQuality === 'low'
+        ? 1
+        : effectiveQuality === 'medium'
+          ? Math.min(dpr, 1.25)
+          : Math.min(dpr, 1.75);
+    this.renderer.setPixelRatio(pixelRatio);
+
+    const shadowsOn = effectiveQuality !== 'low';
+    this.renderer.shadowMap.enabled = shadowsOn;
+    this.sunLight.castShadow = shadowsOn;
+
+    const targetShadowSize = effectiveQuality === 'high' ? 1024 : 512;
+    if (shadowsOn && this.sunLight.shadow.mapSize.width !== targetShadowSize) {
+      this.sunLight.shadow.mapSize.set(targetShadowSize, targetShadowSize);
+      if (this.sunLight.shadow.map) {
+        this.sunLight.shadow.map.dispose();
+        this.sunLight.shadow.map = null;
+      }
+    }
+
     const preset = TIME_PRESETS[this.timeOfDay];
-    this.fog.density = preset.fogDensity + (quality === 'low' ? 0.0018 : 0);
-    this.camera.far = quality === 'low' ? 210 : 320;
+    const fogExtra =
+      effectiveQuality === 'low' ? 0.0022 : effectiveQuality === 'medium' ? 0.0006 : 0;
+    this.fog.density = preset.fogDensity + fogExtra;
+
+    this.camera.far = effectiveQuality === 'low' ? 185 : effectiveQuality === 'medium' ? 260 : 320;
     this.camera.updateProjectionMatrix();
     this.handleResize();
+
+    if (!this.isLoopSuspended() && this.paused === false) {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   // On-foot touch controls
@@ -817,9 +917,21 @@ export class SheruGameEngine {
   }
 
   private scheduleNextFrame(): void {
-    if (this.disposed || this.contextLost) return;
+    if (this.isLoopSuspended()) return;
     if (this.isSoftwareGl) {
       this.afterDraw(() => this.tick());
+    } else if (this.quality === 'low') {
+      // Target steady ~30 FPS on low-end Android phones to reduce heat & frame drops
+      const now = performance.now();
+      const elapsed = now - this.lastLowFrameAt;
+      const delay = Math.max(0, 33 - elapsed);
+      if (delay > 2) {
+        this.frameId = window.setTimeout(() => {
+          this.frameId = requestAnimationFrame(() => this.tick());
+        }, delay);
+      } else {
+        this.frameId = requestAnimationFrame(() => this.tick());
+      }
     } else {
       this.frameId = requestAnimationFrame(() => this.tick());
     }
@@ -843,7 +955,9 @@ export class SheruGameEngine {
 
     this.tmpTargetColor.setHex(preset.fog);
     this.fog.color.lerp(this.tmpTargetColor, blend);
-    const targetDensity = preset.fogDensity + (this.isLowQuality ? 0.0018 : 0);
+    const fogExtra =
+      this.quality === 'low' ? 0.0022 : this.quality === 'medium' ? 0.0006 : 0;
+    const targetDensity = preset.fogDensity + fogExtra;
     this.fog.density += (targetDensity - this.fog.density) * blend;
 
     this.tmpTargetColor.setHex(preset.hemiSky);
@@ -875,7 +989,10 @@ export class SheruGameEngine {
   }
 
   private tick(): void {
-    if (this.disposed || this.contextLost) return;
+    if (this.isLoopSuspended()) return;
+    if (this.quality === 'low') {
+      this.lastLowFrameAt = performance.now();
+    }
 
     const dt = Math.min(this.clock.getDelta(), 0.05);
 
@@ -912,7 +1029,7 @@ export class SheruGameEngine {
         this.player.position.x,
         this.player.position.z,
         false,
-        this.isLowQuality,
+        this.quality,
         this.city.colliders,
         this.city.groundHeightAt,
       );
@@ -920,7 +1037,7 @@ export class SheruGameEngine {
         dt,
         this.player.position.x,
         this.player.position.z,
-        this.isLowQuality,
+        this.quality,
         this.trafficLights,
       );
       this.cameraController.updateMenuHero(
@@ -943,7 +1060,7 @@ export class SheruGameEngine {
       this.city.updateSectionVisibility(
         this.player.position.x,
         this.player.position.z,
-        this.isLowQuality,
+        this.quality,
       );
     } else {
       const inputState = this.input.consumeState(dt);
@@ -1035,7 +1152,7 @@ export class SheruGameEngine {
             veh.position.x,
             veh.position.z,
             true,
-            this.isLowQuality,
+            this.quality,
             this.city.colliders,
             this.city.groundHeightAt,
           );
@@ -1043,7 +1160,7 @@ export class SheruGameEngine {
             dt,
             veh.position.x,
             veh.position.z,
-            this.isLowQuality,
+            this.quality,
             this.trafficLights,
           );
           this.mission.update(
@@ -1079,7 +1196,7 @@ export class SheruGameEngine {
             veh.position.z + this.activeSunOffset.z,
           );
           this.sunLight.target.position.set(veh.position.x, 0, veh.position.z);
-          this.city.updateSectionVisibility(veh.position.x, veh.position.z, this.isLowQuality);
+          this.city.updateSectionVisibility(veh.position.x, veh.position.z, this.quality);
         } else {
           // --- ON-FOOT MODE ---
           const res = this.player.update(
@@ -1111,7 +1228,7 @@ export class SheruGameEngine {
             this.player.position.x,
             this.player.position.z,
             false,
-            this.isLowQuality,
+            this.quality,
             this.city.colliders,
             this.city.groundHeightAt,
           );
@@ -1119,7 +1236,7 @@ export class SheruGameEngine {
             dt,
             this.player.position.x,
             this.player.position.z,
-            this.isLowQuality,
+            this.quality,
             this.trafficLights,
           );
           this.mission.update(
@@ -1165,7 +1282,7 @@ export class SheruGameEngine {
           this.city.updateSectionVisibility(
             this.player.position.x,
             this.player.position.z,
-            this.isLowQuality,
+            this.quality,
           );
         }
       }
@@ -1188,9 +1305,11 @@ export class SheruGameEngine {
 
   public dispose(): void {
     this.disposed = true;
-    cancelAnimationFrame(this.frameId);
-    window.clearTimeout(this.frameId);
+    this.cancelScheduledFrame();
     window.removeEventListener('resize', this.onResizeBound);
+    document.removeEventListener('visibilitychange', this.onVisibilityChangeBound);
+    window.removeEventListener('pagehide', this.onPageHideBound);
+    window.removeEventListener('pageshow', this.onPageShowBound);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLostBound);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestoredBound);
 
@@ -1205,6 +1324,7 @@ export class SheruGameEngine {
     this.player.dispose();
     this.city.dispose();
     this.textures.dispose();
+    this.sunLight.shadow.map?.dispose();
     this.envRT?.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.host) {

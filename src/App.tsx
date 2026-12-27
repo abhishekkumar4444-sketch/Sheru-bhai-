@@ -14,12 +14,10 @@ import {
   Lock,
   LogOut,
   MessageCircle,
-  Minus,
   Moon,
-  Plus,
+  Pause,
   RotateCcw,
   ShieldAlert,
-  SlidersHorizontal,
   Sun,
   Sunset,
   Trophy,
@@ -30,8 +28,8 @@ import {
 } from 'lucide-react';
 import { MiniMap } from './components/MiniMap';
 import { MissionListModal } from './components/MissionListModal';
+import { PauseModal } from './components/PauseModal';
 import { VirtualJoystick } from './components/VirtualJoystick';
-import { MAX_CAMERA_ZOOM, MIN_CAMERA_ZOOM } from './game/cameraController';
 import { SheruGameEngine } from './game/engine';
 import { MISSION_DURATION_SECONDS, MISSION_START_POS } from './game/mission/policeChaseMission';
 import type {
@@ -46,11 +44,53 @@ import type {
 } from './game/types';
 
 const SETTINGS_STORAGE_KEY = 'sheru_bhai_controls_v1';
+const PREFS_STORAGE_KEY = 'sheru_bhai_prefs_v1';
 
 const DEFAULT_SETTINGS: ControlSettings = {
   moveSensitivity: 1.0,
   cameraSensitivity: 1.0,
 };
+
+const QUALITY_LABELS: Record<GraphicsQuality, string> = {
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+};
+
+interface AppPrefs {
+  quality: GraphicsQuality;
+  muted: boolean;
+}
+
+function detectDefaultQuality(): GraphicsQuality {
+  if (typeof window === 'undefined') return 'medium';
+  const isTouch =
+    window.matchMedia?.('(pointer: coarse)').matches ||
+    navigator.maxTouchPoints > 0;
+  return isTouch ? 'medium' : 'high';
+}
+
+function loadAppPrefs(): AppPrefs {
+  const fallback: AppPrefs = {
+    quality: detectDefaultQuality(),
+    muted: false,
+  };
+  try {
+    const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<AppPrefs>;
+    const quality: GraphicsQuality =
+      parsed.quality === 'low' || parsed.quality === 'medium' || parsed.quality === 'high'
+        ? parsed.quality
+        : fallback.quality;
+    return {
+      quality,
+      muted: typeof parsed.muted === 'boolean' ? parsed.muted : false,
+    };
+  } catch {
+    return fallback;
+  }
+}
 
 function loadControlSettings(): ControlSettings {
   try {
@@ -144,13 +184,13 @@ export default function App() {
   const engineRef = useRef<SheruGameEngine | null>(null);
 
   const [screen, setScreen] = useState<GameScreenState>('menu');
-  const [quality, setQuality] = useState<GraphicsQuality>('balanced');
+  const [quality, setQuality] = useState<GraphicsQuality>(() => loadAppPrefs().quality);
   const [autoDayNight, setAutoDayNight] = useState(false);
   const [cameraView, setCameraView] = useState<CameraViewMode>('mid');
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [paused, setPaused] = useState(false);
   const [missionsOpen, setMissionsOpen] = useState(false);
   const [settings, setSettings] = useState<ControlSettings>(() => loadControlSettings());
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState<boolean>(() => loadAppPrefs().muted);
   const [runLocked, setRunLocked] = useState(false);
   const [runHeld, setRunHeld] = useState(false);
   const [gasHeld, setGasHeld] = useState(false);
@@ -173,12 +213,15 @@ export default function App() {
     const host = canvasHostRef.current;
     if (!host) return;
 
+    const initialPrefs = loadAppPrefs();
     const engine = new SheruGameEngine(host, {
       onHudUpdate: (snapshot) => setHud(snapshot),
       onContextLost: (lost) => setContextLost(lost),
     });
 
     engine.setControlSettings(loadControlSettings());
+    engine.setQuality(initialPrefs.quality);
+    engine.setMuted(initialPrefs.muted);
     engineRef.current = engine;
     setMinimapData(engine.getMinimapData());
 
@@ -196,6 +239,15 @@ export default function App() {
       // Ignore restricted webview storage errors
     }
   }, [settings]);
+
+  useEffect(() => {
+    try {
+      const prefs: AppPrefs = { quality, muted };
+      window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    } catch {
+      // Ignore restricted webview storage errors
+    }
+  }, [quality, muted]);
 
   // Display transient district banner when entering a new city area
   useEffect(() => {
@@ -229,7 +281,8 @@ export default function App() {
 
   const handlePlay = useCallback(() => {
     setScreen('playing');
-    setSettingsOpen(false);
+    setPaused(false);
+    setMissionsOpen(false);
     lastDistrictRef.current = hud.districtName;
     setLocationBanner({
       name: hud.districtName,
@@ -262,9 +315,18 @@ export default function App() {
     engineRef.current?.setTouchSteerRight(false);
   }, []);
 
+  // Automatically suspend WebGL rendering when Pause or Missions modal is open
+  useEffect(() => {
+    const shouldPause = screen === 'playing' && (paused || missionsOpen);
+    engineRef.current?.setPaused(shouldPause);
+    if (shouldPause) {
+      clearHeldControls();
+    }
+  }, [screen, paused, missionsOpen, clearHeldControls]);
+
   const handleReturnMenu = useCallback(() => {
     setScreen('menu');
-    setSettingsOpen(false);
+    setPaused(false);
     setMissionsOpen(false);
     setLocationBanner(null);
     clearHeldControls();
@@ -273,14 +335,14 @@ export default function App() {
 
   const handleStartMission = useCallback((e?: React.PointerEvent<HTMLButtonElement>) => {
     e?.stopPropagation();
-    setSettingsOpen(false);
+    setPaused(false);
     setMissionsOpen(false);
     engineRef.current?.startMission();
   }, []);
 
   const handleStartMissionById = useCallback(
     (id: MissionId) => {
-      setSettingsOpen(false);
+      setPaused(false);
       setMissionsOpen(false);
       setLocationBanner(null);
       clearHeldControls();
@@ -290,7 +352,7 @@ export default function App() {
   );
 
   const handleRestartMission = useCallback(() => {
-    setSettingsOpen(false);
+    setPaused(false);
     setMissionsOpen(false);
     setLocationBanner(null);
     clearHeldControls();
@@ -298,7 +360,7 @@ export default function App() {
   }, [clearHeldControls]);
 
   const handleFreeRoamFromMission = useCallback(() => {
-    setSettingsOpen(false);
+    setPaused(false);
     setMissionsOpen(false);
     setLocationBanner(null);
     clearHeldControls();
@@ -311,33 +373,47 @@ export default function App() {
 
   const handleQuitMissionToMenu = useCallback(() => {
     setScreen('menu');
-    setSettingsOpen(false);
+    setPaused(false);
     setMissionsOpen(false);
     setLocationBanner(null);
     clearHeldControls();
     engineRef.current?.quitMission(true);
   }, [clearHeldControls]);
 
-  // Keyboard shortcut: M starts the nearby mission when approaching an unlocked marker
+  // Keyboard shortcuts: M starts nearby mission, Escape/P toggles Pause modal
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (screen !== 'playing' || e.repeat) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
-      if (e.code === 'KeyM') {
+      if (e.code === 'Escape' || e.code === 'KeyP') {
+        if (missionsOpen) {
+          setMissionsOpen(false);
+        } else if (hud.mission.phase !== 'complete' && hud.mission.phase !== 'failed') {
+          setPaused((prev) => !prev);
+        }
+        return;
+      }
+      if (e.code === 'KeyM' && !paused && !missionsOpen) {
         engineRef.current?.startMission();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [screen]);
+  }, [screen, paused, missionsOpen, hud.mission.phase]);
 
   const handleToggleQuality = useCallback(() => {
     setQuality((prev) => {
-      const next: GraphicsQuality = prev === 'balanced' ? 'low' : 'balanced';
+      const next: GraphicsQuality =
+        prev === 'low' ? 'medium' : prev === 'medium' ? 'high' : 'low';
       engineRef.current?.setQuality(next);
       return next;
     });
+  }, []);
+
+  const handleSetQuality = useCallback((next: GraphicsQuality) => {
+    setQuality(next);
+    engineRef.current?.setQuality(next);
   }, []);
 
   const handleCycleTimeOfDay = useCallback(() => {
@@ -384,13 +460,6 @@ export default function App() {
 
   const handleZoomStep = useCallback((delta: number) => {
     engineRef.current?.adjustCameraZoom(delta);
-    const updated = engineRef.current?.getCameraViewMode();
-    if (updated) setCameraView(updated);
-  }, []);
-
-  const handleZoomSlider = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = parseFloat(e.target.value);
-    engineRef.current?.setCameraZoomDistance(val);
     const updated = engineRef.current?.getCameraViewMode();
     if (updated) setCameraView(updated);
   }, []);
@@ -470,6 +539,10 @@ export default function App() {
       setter(false);
       engineSetter(false);
     },
+    onLostPointerCapture: () => {
+      setter(false);
+      engineSetter(false);
+    },
   });
 
   const sprintActive = runHeld || runLocked || hud.isRunning;
@@ -495,20 +568,20 @@ export default function App() {
 
       {/* MAIN MENU OVERLAY */}
       {screen === 'menu' && (
-        <div className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-between bg-gradient-to-t from-[#0d141b]/88 via-[#0d141b]/28 to-[#0d141b]/50 px-6 py-8 sm:px-12 sm:py-12">
-          <div className="flex items-start justify-between">
-            <p className="text-xs font-medium tracking-wider text-amber-200/95">
-              Part 8 · Mission System &amp; Level Progression
+        <div className="safe-area-menu pointer-events-none absolute inset-0 z-20 flex flex-col justify-between bg-gradient-to-t from-[#0d141b]/88 via-[#0d141b]/28 to-[#0d141b]/50">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <p className="text-[11px] font-medium tracking-wider text-amber-200/95 sm:text-xs">
+              Open World 3D · 5 City Missions
             </p>
-            <div className="pointer-events-auto flex items-center gap-2">
-              <div className="flex items-center gap-1.5 rounded-md border border-amber-300/40 bg-[#0f1720]/80 px-2.5 py-1.5 text-xs font-bold text-amber-200 tabular-nums">
+            <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-2">
+              <div className="flex items-center gap-1.5 rounded-md border border-amber-300/40 bg-[#0f1720]/85 px-2.5 py-2 text-xs font-bold text-amber-200 tabular-nums">
                 <Coins className="h-3.5 w-3.5 text-amber-300" />
                 <span>{hud.mission.coins}</span>
               </div>
               <button
                 type="button"
                 onClick={handleCycleTimeOfDay}
-                className="cursor-pointer flex items-center gap-1.5 rounded-md border border-white/25 bg-[#0f1720]/75 px-3 py-1.5 text-xs font-medium capitalize text-white transition-colors hover:bg-[#1b2733] whitespace-nowrap shrink-0"
+                className="cursor-pointer flex min-h-9 items-center gap-1.5 rounded-md border border-white/25 bg-[#0f1720]/80 px-3 py-1.5 text-xs font-medium capitalize text-white transition-colors hover:bg-[#1b2733] whitespace-nowrap shrink-0"
               >
                 {hud.timeOfDay === 'day' ? (
                   <Sun className="h-3.5 w-3.5 text-amber-300" />
@@ -522,40 +595,46 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleToggleQuality}
-                className="cursor-pointer rounded-md border border-white/25 bg-[#0f1720]/75 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#1b2733] whitespace-nowrap shrink-0"
+                className="cursor-pointer min-h-9 rounded-md border border-white/25 bg-[#0f1720]/80 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#1b2733] whitespace-nowrap shrink-0"
               >
-                Graphics: {quality === 'balanced' ? 'Balanced' : 'Low'}
+                Graphics: {QUALITY_LABELS[quality]}
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleMute}
+                aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+                className="cursor-pointer flex h-9 w-9 items-center justify-center rounded-md border border-white/25 bg-[#0f1720]/80 text-white transition-colors hover:bg-[#1b2733]"
+              >
+                {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
               </button>
             </div>
           </div>
 
-          <div className="max-w-xl pb-4 sm:pb-6">
-            <h1 className="font-display text-[clamp(3.25rem,9vw,6rem)] font-extrabold leading-[0.92] tracking-tight text-white drop-shadow-md">
+          <div className="max-w-xl pb-1 sm:pb-5">
+            <h1 className="font-display text-[clamp(2.6rem,8vw,5.6rem)] font-extrabold leading-[0.92] tracking-tight text-white drop-shadow-md">
               Sheru Bhai
               <span className="block text-[#f0934f]">Open World</span>
             </h1>
 
-            <p className="mt-4 max-w-md text-sm leading-relaxed text-slate-200 sm:text-base">
-              Complete 5 unlockable city missions — Police Chase, City Delivery, Car Driving Challenge, Coin Collection, and City Time Trial — earn coins, and keep exploring with saved progress.
+            <p className="mt-2.5 max-w-md text-xs leading-relaxed text-slate-200 sm:mt-4 sm:text-base">
+              Explore the city on foot or by car &amp; bike, complete 5 unlockable missions, earn coins, and keep exploring offline.
             </p>
 
-            <div className="pointer-events-auto mt-7 flex flex-wrap items-center gap-4">
+            <div className="pointer-events-auto mt-4 flex flex-wrap items-center gap-3 sm:mt-6">
               <button
                 type="button"
                 onClick={handlePlay}
-                className="cursor-pointer rounded-md bg-[#e07136] px-10 py-3.5 font-display text-2xl font-bold tracking-wider text-white shadow-lg transition-transform duration-150 hover:bg-[#ee7e43] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+                className="cursor-pointer rounded-md bg-[#e07136] px-10 py-3 font-display text-2xl font-bold tracking-wider text-white shadow-lg transition-transform duration-150 hover:bg-[#ee7e43] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
               >
                 PLAY
               </button>
-              <span className="rounded-md border border-white/20 bg-[#0f1720]/75 px-3 py-2 text-xs font-semibold text-amber-200">
-                Progress: {hud.mission.completedCount}/{hud.mission.totalCount} Missions
+              <span className="rounded-md border border-white/20 bg-[#0f1720]/78 px-3 py-2 text-xs font-semibold text-amber-200">
+                {hud.mission.completedCount}/{hud.mission.totalCount} Missions Complete
               </span>
             </div>
 
-            <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-200/90">
-              <span>On Foot: Joystick / WASD · T Talk · F Vehicle · M Start Mission</span>
-              <span aria-hidden="true">·</span>
-              <span>Driving: Gas / Brake / Steer · Exit Button</span>
+            <div className="mt-3 hidden flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-200/85 lg:flex">
+              <span>WASD / Joystick · Drag to Look · Shift Sprint · Space Jump · T Talk · F Vehicle · M Mission · P Pause</span>
             </div>
           </div>
         </div>
@@ -563,285 +642,107 @@ export default function App() {
 
       {/* GAMEPLAY HUD */}
       {screen === 'playing' && (
-        <div className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-between p-3 sm:p-5">
-          {/* Top Row: Mini-map + Status | Utility Actions & Settings Panel */}
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex flex-col items-start gap-1.5">
+        <div className="safe-area-hud pointer-events-none absolute inset-0 z-20 flex flex-col justify-between">
+          {/* Top Row: Compact Mini-map + Status | Touch-Friendly Utility Bar */}
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex flex-col items-start gap-1">
               <MiniMap data={minimapData} hud={hud} />
-              <div className="rounded bg-[#0f1720]/82 px-2.5 py-1 text-xs text-white/95">
+              <div className="rounded bg-[#0f1720]/84 px-2 py-0.5 text-[11px] text-white/95 sm:px-2.5 sm:py-1 sm:text-xs">
                 <span className="font-semibold">{hud.districtName}</span>
-                <span className="mx-1.5 text-white/40">·</span>
-                <span className="text-amber-200/95">
+                <span className="mx-1 text-white/40">·</span>
+                <span className="tabular-nums text-amber-200/95">{hud.speedKmh} km/h</span>
+                <span className="hidden sm:inline text-white/40"> · </span>
+                <span className="hidden sm:inline text-white/80">
                   {hud.isDriving && hud.activeVehicleName
                     ? hud.activeVehicleName
                     : ANIM_LABELS[hud.animState]}
                 </span>
-                <span className="mx-1.5 text-white/40">·</span>
-                <span className="tabular-nums text-white/85">{hud.speedKmh} km/h</span>
               </div>
             </div>
 
-            <div className="pointer-events-auto relative flex flex-col items-end gap-2">
-              <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
-                {/* Coins Wallet */}
-                <div
-                  title="Collected coins"
-                  className="flex h-9 items-center gap-1 rounded-md border border-amber-300/45 bg-[#0f1720]/86 px-2.5 text-xs font-bold tabular-nums text-amber-200 whitespace-nowrap shrink-0"
-                >
-                  <Coins className="h-3.5 w-3.5 text-amber-300" />
-                  <span>{hud.mission.coins}</span>
-                </div>
-
-                {/* Mission List Button */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSettingsOpen(false);
-                    setMissionsOpen((o) => !o);
-                  }}
-                  title="Open mission list"
-                  aria-label="Open mission list"
-                  className={`cursor-pointer flex h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                    missionsOpen
-                      ? 'border-amber-200 bg-[#e07136] text-white'
-                      : 'border-amber-300/45 bg-[#0f1720]/84 text-amber-100 hover:bg-[#1c2834]'
-                  }`}
-                >
-                  <ListChecks className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Missions</span>
-                  <span className="tabular-nums text-[11px] opacity-90">
-                    {hud.mission.completedCount}/{hud.mission.totalCount}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleCycleTimeOfDay}
-                  title="Cycle day, sunset, and night lighting"
-                  aria-label={`Time of day ${hud.timeOfDay}`}
-                  className="cursor-pointer flex h-9 items-center gap-1 rounded-md border border-white/20 bg-[#0f1720]/82 px-2.5 text-xs font-medium capitalize text-white transition-colors hover:bg-[#1c2834] whitespace-nowrap shrink-0"
-                >
-                  {hud.timeOfDay === 'day' ? (
-                    <Sun className="h-3.5 w-3.5 text-amber-300" />
-                  ) : hud.timeOfDay === 'sunset' ? (
-                    <Sunset className="h-3.5 w-3.5 text-orange-300" />
-                  ) : (
-                    <Moon className="h-3.5 w-3.5 text-sky-200" />
-                  )}
-                  <span className="hidden sm:inline">{hud.timeOfDay}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleCycleCamera}
-                  title="Switch camera distance preset"
-                  aria-label={`Camera preset ${cameraView}`}
-                  className="cursor-pointer flex h-9 items-center gap-1 rounded-md border border-white/20 bg-[#0f1720]/82 px-2.5 text-xs font-medium capitalize text-white transition-colors hover:bg-[#1c2834] whitespace-nowrap shrink-0"
-                >
-                  <Camera className="h-3.5 w-3.5" />
-                  <span>{cameraView}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleRecenterCamera}
-                  title="Recenter camera"
-                  aria-label="Recenter camera"
-                  className="cursor-pointer flex h-9 w-9 items-center justify-center rounded-md border border-white/20 bg-[#0f1720]/82 text-white transition-colors hover:bg-[#1c2834]"
-                >
-                  <Crosshair className="h-4 w-4" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setSettingsOpen((o) => !o)}
-                  title="Controls & camera settings"
-                  aria-label="Controls and camera settings"
-                  className={`cursor-pointer flex h-9 w-9 items-center justify-center rounded-md border transition-colors ${
-                    settingsOpen
-                      ? 'border-amber-200 bg-[#e07136] text-white'
-                      : 'border-white/20 bg-[#0f1720]/82 text-white hover:bg-[#1c2834]'
-                  }`}
-                >
-                  <SlidersHorizontal className="h-4 w-4" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleToggleMute}
-                  aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-                  title={muted ? 'Unmute audio' : 'Mute audio'}
-                  className="cursor-pointer flex h-9 w-9 items-center justify-center rounded-md border border-white/20 bg-[#0f1720]/82 text-white transition-colors hover:bg-[#1c2834]"
-                >
-                  {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleReset}
-                  aria-label="Reset Sheru Bhai and vehicles"
-                  title="Reset city positions"
-                  className="cursor-pointer flex h-9 w-9 items-center justify-center rounded-md border border-white/20 bg-[#0f1720]/82 text-white transition-colors hover:bg-[#1c2834]"
-                >
-                  <RotateCcw className="h-4 w-4" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleReturnMenu}
-                  aria-label="Back to main menu"
-                  title="Main menu"
-                  className="cursor-pointer flex h-9 items-center gap-1.5 rounded-md border border-white/20 bg-[#0f1720]/82 px-2.5 text-xs font-medium text-white transition-colors hover:bg-[#1c2834] whitespace-nowrap shrink-0"
-                >
-                  <Home className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Menu</span>
-                </button>
+            <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+              {/* Coins Wallet */}
+              <div
+                title="Collected coins"
+                className="flex h-10 items-center gap-1 rounded-md border border-amber-300/45 bg-[#0f1720]/86 px-2.5 text-xs font-bold tabular-nums text-amber-200 whitespace-nowrap shrink-0"
+              >
+                <Coins className="h-3.5 w-3.5 text-amber-300" />
+                <span>{hud.mission.coins}</span>
               </div>
 
-              {settingsOpen && (
-                <div className="w-[260px] rounded-lg border border-white/20 bg-[#0e151d]/94 p-4 text-white shadow-xl">
-                  <div className="flex items-center justify-between pb-3 border-b border-white/10">
-                    <span className="text-xs font-semibold tracking-wide text-amber-200">
-                      Controls &amp; Camera
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setSettingsOpen(false)}
-                      aria-label="Close settings"
-                      className="cursor-pointer rounded p-1 text-white/70 hover:bg-white/10 hover:text-white"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
+              {/* Mission List Button */}
+              <button
+                type="button"
+                onClick={() => {
+                  setPaused(false);
+                  setMissionsOpen((o) => !o);
+                }}
+                title="Open mission list"
+                aria-label="Open mission list"
+                className={`cursor-pointer flex h-10 items-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  missionsOpen
+                    ? 'border-amber-200 bg-[#e07136] text-white'
+                    : 'border-amber-300/45 bg-[#0f1720]/86 text-amber-100 hover:bg-[#1c2834]'
+                }`}
+              >
+                <ListChecks className="h-4 w-4" />
+                <span className="hidden sm:inline">Missions</span>
+                <span className="tabular-nums text-[11px] opacity-95">
+                  {hud.mission.completedCount}/{hud.mission.totalCount}
+                </span>
+              </button>
 
-                  <div className="mt-3 space-y-3.5">
-                    <div>
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-white/85">Move Sensitivity</span>
-                        <span className="tabular-nums font-medium text-amber-200">
-                          {settings.moveSensitivity.toFixed(1)}×
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min={0.5}
-                        max={1.6}
-                        step={0.1}
-                        value={settings.moveSensitivity}
-                        onChange={(e) =>
-                          setSettings((s) => ({
-                            ...s,
-                            moveSensitivity: parseFloat(e.target.value),
-                          }))
-                        }
-                        className="mt-1.5 h-1.5 w-full cursor-pointer accent-[#e07136]"
-                      />
-                    </div>
+              <button
+                type="button"
+                onClick={handleCycleCamera}
+                title="Switch camera distance preset"
+                aria-label={`Camera preset ${cameraView}`}
+                className="cursor-pointer flex h-10 items-center gap-1 rounded-md border border-white/22 bg-[#0f1720]/84 px-2.5 text-xs font-medium capitalize text-white transition-colors hover:bg-[#1c2834] whitespace-nowrap shrink-0"
+              >
+                <Camera className="h-4 w-4" />
+                <span className="hidden sm:inline">{cameraView}</span>
+              </button>
 
-                    <div>
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-white/85">Camera Sensitivity</span>
-                        <span className="tabular-nums font-medium text-amber-200">
-                          {settings.cameraSensitivity.toFixed(1)}×
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min={0.4}
-                        max={2.0}
-                        step={0.1}
-                        value={settings.cameraSensitivity}
-                        onChange={(e) =>
-                          setSettings((s) => ({
-                            ...s,
-                            cameraSensitivity: parseFloat(e.target.value),
-                          }))
-                        }
-                        className="mt-1.5 h-1.5 w-full cursor-pointer accent-[#e07136]"
-                      />
-                    </div>
+              <button
+                type="button"
+                onClick={handleRecenterCamera}
+                title="Recenter camera"
+                aria-label="Recenter camera"
+                className="cursor-pointer flex h-10 w-10 items-center justify-center rounded-md border border-white/22 bg-[#0f1720]/84 text-white transition-colors hover:bg-[#1c2834]"
+              >
+                <Crosshair className="h-4 w-4" />
+              </button>
 
-                    <div>
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-white/85">Camera Zoom</span>
-                        <span className="tabular-nums font-medium text-amber-200">
-                          {hud.cameraDistance.toFixed(1)} m
-                        </span>
-                      </div>
-                      <div className="mt-1.5 flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleZoomStep(-1.0)}
-                          aria-label="Zoom in"
-                          className="cursor-pointer flex h-7 w-7 items-center justify-center rounded border border-white/20 bg-white/10 hover:bg-white/20"
-                        >
-                          <Minus className="h-3.5 w-3.5" />
-                        </button>
-                        <input
-                          type="range"
-                          min={MIN_CAMERA_ZOOM}
-                          max={MAX_CAMERA_ZOOM}
-                          step={0.2}
-                          value={hud.cameraDistance}
-                          onChange={handleZoomSlider}
-                          className="h-1.5 flex-1 cursor-pointer accent-[#e07136]"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleZoomStep(1.0)}
-                          aria-label="Zoom out"
-                          className="cursor-pointer flex h-7 w-7 items-center justify-center rounded border border-white/20 bg-white/10 hover:bg-white/20"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
+              <button
+                type="button"
+                onClick={handleToggleMute}
+                aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+                title={muted ? 'Unmute audio' : 'Mute audio'}
+                className="cursor-pointer flex h-10 w-10 items-center justify-center rounded-md border border-white/22 bg-[#0f1720]/84 text-white transition-colors hover:bg-[#1c2834]"
+              >
+                {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+              </button>
 
-                    <div className="pt-2 border-t border-white/10 space-y-2.5">
-                      <button
-                        type="button"
-                        onClick={handleToggleAutoDayNight}
-                        className={`cursor-pointer w-full rounded border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                          autoDayNight
-                            ? 'border-amber-300/70 bg-[#e07136]/85 text-white'
-                            : 'border-white/20 bg-white/10 text-white/90 hover:bg-white/20'
-                        }`}
-                      >
-                        Auto Day / Night: {autoDayNight ? 'On' : 'Off'}
-                      </button>
-
-                      <div className="flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={handleToggleQuality}
-                          className="cursor-pointer flex-1 rounded border border-white/20 bg-white/10 px-2.5 py-1.5 text-xs font-medium hover:bg-white/20"
-                        >
-                          Graphics: {quality === 'balanced' ? 'Balanced' : 'Low'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleResetSettings}
-                          className="cursor-pointer rounded border border-white/20 px-2.5 py-1.5 text-xs text-white/80 hover:bg-white/10 hover:text-white"
-                        >
-                          Defaults
-                        </button>
-                      </div>
-
-                      <div className="rounded bg-black/25 px-2.5 py-2 text-[10px] leading-relaxed text-white/75">
-                        <span className="font-semibold text-amber-200/90">Map Key: </span>
-                        H Safe House · K Park · M Market · P Petrol · G Garage · R Homes
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setMissionsOpen(false);
+                  setPaused(true);
+                }}
+                title="Pause & settings"
+                aria-label="Pause game and open settings"
+                className="cursor-pointer flex h-10 items-center gap-1.5 rounded-md border border-amber-200/50 bg-[#0f1720]/88 px-3 text-xs font-semibold text-white transition-colors hover:bg-[#1c2834] whitespace-nowrap shrink-0"
+              >
+                <Pause className="h-4 w-4 text-amber-300" />
+                <span className="hidden sm:inline">Pause</span>
+              </button>
             </div>
           </div>
 
           {/* Active Mission Name, Objective, Progress & Timer */}
           {hud.mission.phase === 'active' && (
-            <div className="pointer-events-none absolute top-3 left-1/2 z-20 flex w-[min(92vw,360px)] -translate-x-1/2 flex-col items-center gap-2 sm:top-4">
-              <div className="w-full rounded-lg border border-amber-300/60 bg-[#0d141c]/90 px-3.5 py-2 text-white shadow-xl">
+            <div className="pointer-events-none absolute top-2 left-1/2 z-20 flex w-[min(56vw,340px)] min-w-[210px] -translate-x-1/2 flex-col items-center gap-1.5 sm:top-4 sm:w-[min(90vw,360px)]">
+              <div className="w-full rounded-lg border border-amber-300/60 bg-[#0d141c]/92 px-3 py-1.5 text-white shadow-xl sm:px-3.5 sm:py-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-amber-200">
                     {hud.mission.activeId === 'police_chase' && (
@@ -1036,7 +937,7 @@ export default function App() {
                   )}
                 </div>
 
-                <div className="hidden md:flex items-center gap-2 rounded bg-[#0f1720]/68 px-3 py-1.5 text-[11px] text-white/85 whitespace-nowrap">
+                <div className="hidden lg:flex items-center gap-2 rounded bg-[#0f1720]/68 px-3 py-1.5 text-[11px] text-white/85 whitespace-nowrap">
                   <span>WASD Move</span>
                   <span aria-hidden="true">·</span>
                   <span>Shift Sprint</span>
@@ -1051,7 +952,7 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="pointer-events-auto flex items-end gap-3">
+              <div className="pointer-events-auto flex items-end gap-2.5 sm:gap-3">
                 <div className="flex flex-col items-center gap-2">
                   <button
                     type="button"
@@ -1061,7 +962,7 @@ export default function App() {
                     className={`cursor-pointer flex h-11 w-11 items-center justify-center rounded-full border text-xs font-semibold transition-colors ${
                       runLocked
                         ? 'border-amber-200 bg-[#e07136] text-white'
-                        : 'border-white/25 bg-[#0f1720]/72 text-white/90 hover:bg-[#1c2834]'
+                        : 'border-white/25 bg-[#0f1720]/75 text-white/90 hover:bg-[#1c2834]'
                     }`}
                   >
                     <Lock className="h-4 w-4" />
@@ -1071,10 +972,10 @@ export default function App() {
                     type="button"
                     onPointerDown={handleJump}
                     aria-label="Jump"
-                    className="cursor-pointer flex h-14 w-14 flex-col items-center justify-center rounded-full border border-white/30 bg-[#0f1720]/72 text-white transition-transform active:scale-95"
+                    className="cursor-pointer flex h-16 w-16 touch-none flex-col items-center justify-center rounded-full border-2 border-white/35 bg-[#0f1720]/76 text-white shadow-lg transition-transform active:scale-95"
                   >
-                    <ArrowUp className="h-5 w-5" />
-                    <span className="text-[10px] font-semibold tracking-wide">JUMP</span>
+                    <ArrowUp className="h-6 w-6" />
+                    <span className="text-[10px] font-bold tracking-wide">JUMP</span>
                   </button>
                 </div>
 
@@ -1083,11 +984,15 @@ export default function App() {
                   onPointerDown={handleRunPointerDown}
                   onPointerUp={handleRunPointerUp}
                   onPointerCancel={handleRunPointerUp}
+                  onLostPointerCapture={() => {
+                    setRunHeld(false);
+                    engineRef.current?.setTouchRunHold(false);
+                  }}
                   aria-label="Hold to sprint"
                   className={`cursor-pointer flex h-24 w-24 touch-none flex-col items-center justify-center rounded-full border-2 font-display text-xl font-bold tracking-wider text-white shadow-lg transition-all duration-100 active:scale-95 ${
                     sprintActive
                       ? 'border-[#ffe0bf] bg-[#e07136]'
-                      : 'border-white/40 bg-[#0f1720]/72 hover:bg-[#1c2834]'
+                      : 'border-white/40 bg-[#0f1720]/76 hover:bg-[#1c2834]'
                   }`}
                 >
                   <Zap className="mb-0.5 h-5 w-5" />
@@ -1146,7 +1051,7 @@ export default function App() {
                     </span>
                   </div>
                 </div>
-                <span className="hidden md:block text-[11px] text-white/80">
+                <span className="hidden lg:block text-[11px] text-white/80">
                   W / ↑ Gas · S / ↓ Brake &amp; Reverse · A/D Steer · F Exit
                 </span>
               </div>
@@ -1309,6 +1214,45 @@ export default function App() {
                 </div>
               </div>
             </div>
+          )}
+
+          {/* Mobile-Friendly Pause & Settings Modal */}
+          {paused && (
+            <PauseModal
+              quality={quality}
+              timeOfDay={hud.timeOfDay}
+              autoDayNight={autoDayNight}
+              muted={muted}
+              cameraDistance={hud.cameraDistance}
+              settings={settings}
+              hasActiveMission={hud.mission.phase === 'active'}
+              onResume={() => setPaused(false)}
+              onOpenMissions={() => {
+                setPaused(false);
+                setMissionsOpen(true);
+              }}
+              onRestart={() => {
+                setPaused(false);
+                if (hud.mission.phase === 'active') {
+                  handleRestartMission();
+                } else {
+                  handleReset();
+                }
+              }}
+              onMainMenu={handleReturnMenu}
+              onSetQuality={handleSetQuality}
+              onCycleTimeOfDay={handleCycleTimeOfDay}
+              onToggleAutoDayNight={handleToggleAutoDayNight}
+              onToggleMute={handleToggleMute}
+              onChangeSettings={setSettings}
+              onZoomStep={handleZoomStep}
+              onZoomSlider={(distance) => {
+                engineRef.current?.setCameraZoomDistance(distance);
+                const updated = engineRef.current?.getCameraViewMode();
+                if (updated) setCameraView(updated);
+              }}
+              onResetDefaults={handleResetSettings}
+            />
           )}
 
           {/* Mission List Modal (Locked / Available / Completed + Coins + Saved Progress) */}

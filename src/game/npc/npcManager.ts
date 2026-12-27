@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import type { ActiveDialogue, ColliderBox, MinimapNpc, NearbyNpcPrompt } from '../types';
+import type {
+  ActiveDialogue,
+  ColliderBox,
+  GraphicsQuality,
+  MinimapNpc,
+  NearbyNpcPrompt,
+} from '../types';
 import { NPC_DIALOGUES, type NpcArea } from './npcDialogues';
 import {
   buildNpcRig,
@@ -304,28 +310,34 @@ export class NpcManager {
     });
   }
 
+  private readonly sortedBuffer: NpcEntity[] = [];
+
   public update(
     dt: number,
     playerX: number,
     playerZ: number,
     isDriving: boolean,
-    lowQuality: boolean,
+    quality: GraphicsQuality,
     colliders: ColliderBox[],
     groundHeightAt: (x: number, z: number) => number,
   ): void {
     this.elapsed += dt;
-    const activeRadiusSq = lowQuality ? 52 * 52 : 78 * 78;
-    const maxVisible = lowQuality ? 6 : 10;
+    const activeRadiusSq =
+      quality === 'low' ? 46 * 46 : quality === 'medium' ? 64 * 64 : 82 * 82;
+    const maxVisible = quality === 'low' ? 4 : quality === 'medium' ? 7 : 10;
 
-    // Sort indices by distance to player so only nearest NPCs update & render
+    // Sort distances in-place using a reused buffer to avoid per-frame GC spikes on Android
+    this.sortedBuffer.length = 0;
     for (let i = 0; i < this.npcs.length; i++) {
       const n = this.npcs[i];
       const dx = n.x - playerX;
       const dz = n.z - playerZ;
       n.distSq = dx * dx + dz * dz;
+      this.sortedBuffer.push(n);
     }
 
-    const sorted = [...this.npcs].sort((a, b) => a.distSq - b.distSq);
+    this.sortedBuffer.sort((a, b) => a.distSq - b.distSq);
+    const sorted = this.sortedBuffer;
     this.minimapBuffer.length = 0;
     let shownCount = 0;
     let closestInteractId: string | null = null;

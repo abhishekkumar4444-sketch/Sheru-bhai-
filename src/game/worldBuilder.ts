@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import type { ProceduralTextureSet } from './textures';
-import type { ColliderBox, MinimapBuilding, MinimapData } from './types';
+import type {
+  ColliderBox,
+  GraphicsQuality,
+  MinimapBuilding,
+  MinimapData,
+} from './types';
 import {
   buildCityParkSection,
   buildGarageSection,
@@ -87,7 +92,7 @@ export interface BuiltCityWorld {
   groundHeightAt: (x: number, z: number) => number;
   getDistrictInfo: (x: number, z: number) => { id: string; name: string; subtitle: string };
   setNightFactor: (factor: number) => void;
-  updateSectionVisibility: (focusX: number, focusZ: number, lowQuality: boolean) => void;
+  updateSectionVisibility: (focusX: number, focusZ: number, quality: GraphicsQuality) => void;
   dispose: () => void;
 }
 
@@ -641,9 +646,14 @@ export function buildCityWorld(textures: ProceduralTextureSet): BuiltCityWorld {
     });
   };
 
-  // Distance-based visibility culling for outer district sections on low-end Android phones
-  const updateSectionVisibility = (focusX: number, focusZ: number, lowQuality: boolean): void => {
-    const cullDistSq = lowQuality ? 135 * 135 : 220 * 220;
+  // Distance-based visibility culling for outer district sections scaled to Android graphics tier
+  const updateSectionVisibility = (
+    focusX: number,
+    focusZ: number,
+    quality: GraphicsQuality,
+  ): void => {
+    const cullDistSq =
+      quality === 'low' ? 120 * 120 : quality === 'medium' ? 170 * 170 : 220 * 220;
     for (let i = 0; i < sections.length; i++) {
       const s = sections[i];
       const dx = s.centerX - focusX;

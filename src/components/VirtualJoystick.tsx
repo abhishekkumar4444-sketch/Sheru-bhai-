@@ -4,8 +4,8 @@ interface VirtualJoystickProps {
   onChange: (x: number, y: number) => void;
 }
 
-const PAD_RADIUS = 56;
-const KNOB_MAX = 36;
+const PAD_RADIUS = 62;
+const KNOB_MAX = 40;
 
 export function VirtualJoystick({ onChange }: VirtualJoystickProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -28,6 +28,12 @@ export function VirtualJoystick({ onChange }: VirtualJoystickProps) {
     onChange(kx / KNOB_MAX, -(ky / KNOB_MAX));
   };
 
+  const resetStick = () => {
+    activePointerId.current = null;
+    setKnob({ x: 0, y: 0, active: false });
+    onChange(0, 0);
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     if (activePointerId.current !== null) return;
@@ -39,7 +45,7 @@ export function VirtualJoystick({ onChange }: VirtualJoystickProps) {
       x: rect.left + rect.width / 2,
       y: rect.top + rect.height / 2,
     };
-    e.currentTarget.setPointerCapture(e.pointerId);
+    e.currentTarget.setPointerCapture?.(e.pointerId);
     updateFromClient(e.clientX, e.clientY);
   };
 
@@ -52,41 +58,45 @@ export function VirtualJoystick({ onChange }: VirtualJoystickProps) {
   const release = (e: React.PointerEvent<HTMLDivElement>) => {
     if (activePointerId.current !== e.pointerId) return;
     e.stopPropagation();
-    activePointerId.current = null;
     e.currentTarget.releasePointerCapture?.(e.pointerId);
-    setKnob({ x: 0, y: 0, active: false });
-    onChange(0, 0);
+    resetStick();
   };
 
   return (
     <div
-      ref={containerRef}
-      role="application"
-      aria-label="Movement joystick"
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={release}
-      onPointerCancel={release}
-      className="relative touch-none select-none cursor-pointer flex items-center justify-center rounded-full border border-white/25 bg-[#0f1720]/55"
-      style={{ width: PAD_RADIUS * 2, height: PAD_RADIUS * 2 }}
+      className="touch-none select-none p-2 -m-2"
+      onPointerDown={(e) => e.stopPropagation()}
     >
-      {/* Directional guide ticks */}
-      <span className="pointer-events-none absolute top-2.5 h-1.5 w-1.5 rounded-full bg-white/40" />
-      <span className="pointer-events-none absolute bottom-2.5 h-1.5 w-1.5 rounded-full bg-white/40" />
-      <span className="pointer-events-none absolute left-2.5 h-1.5 w-1.5 rounded-full bg-white/40" />
-      <span className="pointer-events-none absolute right-2.5 h-1.5 w-1.5 rounded-full bg-white/40" />
-
-      {/* Inner thumb ring */}
       <div
-        className={`pointer-events-none h-12 w-12 rounded-full border-2 transition-colors duration-100 ${
-          knob.active
-            ? 'bg-[#e27a3f]/90 border-[#ffd7b5] shadow-lg'
-            : 'bg-white/20 border-white/55'
-        }`}
-        style={{
-          transform: `translate3d(${knob.x}px, ${knob.y}px, 0)`,
-        }}
-      />
+        ref={containerRef}
+        role="application"
+        aria-label="Movement joystick"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={release}
+        onPointerCancel={release}
+        onLostPointerCapture={release}
+        className="relative touch-none select-none cursor-pointer flex items-center justify-center rounded-full border-2 border-white/25 bg-[#0f1720]/58"
+        style={{ width: PAD_RADIUS * 2, height: PAD_RADIUS * 2 }}
+      >
+        {/* Directional guide ticks */}
+        <span className="pointer-events-none absolute top-2.5 h-1.5 w-1.5 rounded-full bg-white/45" />
+        <span className="pointer-events-none absolute bottom-2.5 h-1.5 w-1.5 rounded-full bg-white/45" />
+        <span className="pointer-events-none absolute left-2.5 h-1.5 w-1.5 rounded-full bg-white/45" />
+        <span className="pointer-events-none absolute right-2.5 h-1.5 w-1.5 rounded-full bg-white/45" />
+
+        {/* Inner thumb ring */}
+        <div
+          className={`pointer-events-none h-14 w-14 rounded-full border-2 transition-colors duration-100 ${
+            knob.active
+              ? 'bg-[#e27a3f]/92 border-[#ffd7b5] shadow-lg'
+              : 'bg-white/22 border-white/60'
+          }`}
+          style={{
+            transform: `translate3d(${knob.x}px, ${knob.y}px, 0)`,
+          }}
+        />
+      </div>
     </div>
   );
 }

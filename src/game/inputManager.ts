@@ -62,7 +62,7 @@ export class InputManager {
     this.keys.delete(e.code);
   };
 
-  private readonly onWindowBlur = (): void => {
+  public clearHeldInputs(): void {
     this.keys.clear();
     this.touchRunHold = false;
     this.touchThrottle = 0;
@@ -71,8 +71,18 @@ export class InputManager {
     this.touchSteerRight = false;
     this.joyX = 0;
     this.joyY = 0;
+    this.jumpQueued = false;
+    this.interactQueued = false;
+    this.talkQueued = false;
+    this.lookDeltaX = 0;
+    this.lookDeltaY = 0;
+    this.zoomDelta = 0;
     this.activePointers.clear();
     this.lastPinchDistance = null;
+  }
+
+  private readonly onWindowBlur = (): void => {
+    this.clearHeldInputs();
   };
 
   private readonly onPointerDown = (e: PointerEvent): void => {
@@ -143,6 +153,7 @@ export class InputManager {
     lookTarget.addEventListener('pointermove', this.onPointerMove);
     lookTarget.addEventListener('pointerup', this.onPointerUp);
     lookTarget.addEventListener('pointercancel', this.onPointerUp);
+    lookTarget.addEventListener('lostpointercapture', this.onPointerUp);
     lookTarget.addEventListener('wheel', this.onWheel, { passive: false });
   }
 
@@ -155,6 +166,7 @@ export class InputManager {
       this.lookTarget.removeEventListener('pointermove', this.onPointerMove);
       this.lookTarget.removeEventListener('pointerup', this.onPointerUp);
       this.lookTarget.removeEventListener('pointercancel', this.onPointerUp);
+      this.lookTarget.removeEventListener('lostpointercapture', this.onPointerUp);
       this.lookTarget.removeEventListener('wheel', this.onWheel);
       this.lookTarget = null;
     }

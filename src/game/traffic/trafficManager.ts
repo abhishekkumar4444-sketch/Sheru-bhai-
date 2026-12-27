@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { ColliderBox, MinimapTrafficCar } from '../types';
+import type { ColliderBox, GraphicsQuality, MinimapTrafficCar } from '../types';
 import { INNER_RING_CENTER, OUTER_RING_CENTER } from '../world/worldLayout';
 import type { TrafficLightSystem } from './trafficLights';
 
@@ -322,24 +322,30 @@ export class TrafficManager {
     });
   }
 
+  private readonly sortedBuffer: TrafficCar[] = [];
+
   public update(
     dt: number,
     focusX: number,
     focusZ: number,
-    lowQuality: boolean,
+    quality: GraphicsQuality,
     lights: TrafficLightSystem,
   ): void {
-    const activeRadiusSq = lowQuality ? 96 * 96 : 145 * 145;
-    const maxVisibleCars = lowQuality ? 4 : 6;
+    const activeRadiusSq =
+      quality === 'low' ? 82 * 82 : quality === 'medium' ? 115 * 115 : 148 * 148;
+    const maxVisibleCars = quality === 'low' ? 3 : quality === 'medium' ? 5 : 6;
 
+    this.sortedBuffer.length = 0;
     for (let i = 0; i < this.trafficCars.length; i++) {
       const c = this.trafficCars[i];
       const dx = c.x - focusX;
       const dz = c.z - focusZ;
       c.distSq = dx * dx + dz * dz;
+      this.sortedBuffer.push(c);
     }
 
-    const sorted = [...this.trafficCars].sort((a, b) => a.distSq - b.distSq);
+    this.sortedBuffer.sort((a, b) => a.distSq - b.distSq);
+    const sorted = this.sortedBuffer;
     this.minimapBuffer.length = 0;
 
     // Include static parked cars on minimap
