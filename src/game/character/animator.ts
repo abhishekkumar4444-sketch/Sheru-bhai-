@@ -49,6 +49,8 @@ export class CharacterAnimator {
     // 2. Compute target pose based on state
     let bodyY = 0;
     let bodyLeanX = 0;
+    let pelvisRollZ = 0;
+    let pelvisTwistY = 0;
     let chestTwistY = 0;
     let chestScaleY = 1;
     let headPitchX = 0;
@@ -57,58 +59,62 @@ export class CharacterAnimator {
 
     let lArmX = 0;
     let rArmX = 0;
-    let lArmZ = 0.1;
-    let rArmZ = -0.1;
-    let lElbowX = -0.12;
-    let rElbowX = -0.12;
+    let lArmZ = 0.08;
+    let rArmZ = -0.08;
+    let lElbowX = -0.14;
+    let rElbowX = -0.14;
 
     let lLegX = 0;
     let rLegX = 0;
-    let lKneeX = 0;
-    let rKneeX = 0;
+    let lKneeX = 0.04;
+    let rKneeX = 0.04;
 
     let blendRate = 12;
     let stepEvent = false;
 
     if (this.state === 'idle') {
       this.idleTime += dt;
-      const breathe = Math.sin(this.idleTime * 2.1);
-      const subtleLook = Math.sin(this.idleTime * 0.72) * 0.08;
+      const breathe = Math.sin(this.idleTime * 1.9);
+      const sway = Math.sin(this.idleTime * 0.65);
+      const subtleLook = Math.sin(this.idleTime * 0.52) * 0.1;
 
-      bodyY = breathe * 0.014;
-      chestScaleY = 1 + breathe * 0.018;
+      bodyY = breathe * 0.009;
+      chestScaleY = 1 + breathe * 0.014;
+      pelvisRollZ = sway * 0.022;
+      chestTwistY = -sway * 0.025;
       headTurnY = subtleLook;
-      headPitchX = -breathe * 0.02;
-      // Confident slightly wide heroic stance
-      lArmZ = 0.13 + breathe * 0.018;
-      rArmZ = -0.13 - breathe * 0.018;
-      lElbowX = -0.16;
-      rElbowX = -0.16;
-      lArmX = breathe * 0.025;
-      rArmX = -breathe * 0.025;
-      blendRate = 9;
+      headPitchX = -breathe * 0.015;
+      // Natural relaxed adult standing posture
+      lArmZ = 0.095 + breathe * 0.012;
+      rArmZ = -0.095 - breathe * 0.012;
+      lElbowX = -0.18;
+      rElbowX = -0.18;
+      lArmX = breathe * 0.02;
+      rArmX = -breathe * 0.02;
+      blendRate = 8;
     } else if (this.state === 'walk') {
-      this.phase += dt * 8.4;
+      this.phase += dt * 7.8;
       const s = Math.sin(this.phase);
       const c = Math.cos(this.phase);
 
-      bodyY = Math.abs(c) * 0.04;
-      bodyLeanX = 0.045;
-      chestTwistY = -s * 0.09;
-      chainBounceX = Math.abs(s) * 0.09;
+      bodyY = Math.abs(c) * 0.032;
+      bodyLeanX = 0.038;
+      pelvisRollZ = s * 0.035;
+      pelvisTwistY = s * 0.075;
+      chestTwistY = -s * 0.1;
+      chainBounceX = Math.abs(s) * 0.07;
 
-      lLegX = s * 0.52;
-      rLegX = -s * 0.52;
-      // Natural knee bend only when leg swings backward/passing
-      lKneeX = Math.max(0, -c) * 0.52 + 0.05;
-      rKneeX = Math.max(0, c) * 0.52 + 0.05;
+      lLegX = s * 0.48;
+      rLegX = -s * 0.48;
+      lKneeX = Math.max(0, -c) * 0.48 + 0.06;
+      rKneeX = Math.max(0, c) * 0.48 + 0.06;
 
-      lArmX = -s * 0.44;
-      rArmX = s * 0.44;
-      lArmZ = 0.11;
-      rArmZ = -0.11;
-      lElbowX = -0.22 - Math.max(0, -s) * 0.28;
-      rElbowX = -0.22 - Math.max(0, s) * 0.28;
+      lArmX = -s * 0.4;
+      rArmX = s * 0.4;
+      lArmZ = 0.08;
+      rArmZ = -0.08;
+      lElbowX = -0.22 - Math.max(0, -s) * 0.3;
+      rElbowX = -0.22 - Math.max(0, s) * 0.3;
 
       const sign = s >= 0 ? 1 : -1;
       if (sign !== this.lastStepSign) {
@@ -117,28 +123,29 @@ export class CharacterAnimator {
       }
       blendRate = 12;
     } else if (this.state === 'run') {
-      this.phase += dt * 13.6;
+      this.phase += dt * 13.0;
       const s = Math.sin(this.phase);
       const c = Math.cos(this.phase);
 
-      bodyY = Math.abs(c) * 0.085;
-      bodyLeanX = 0.18;
-      chestTwistY = -s * 0.16;
-      headPitchX = -0.12; // Eyes stay level forward while sprinting
-      chainBounceX = 0.2 + Math.abs(s) * 0.22;
+      bodyY = Math.abs(c) * 0.07;
+      bodyLeanX = 0.16;
+      pelvisRollZ = s * 0.04;
+      pelvisTwistY = s * 0.11;
+      chestTwistY = -s * 0.17;
+      headPitchX = -0.11;
+      chainBounceX = 0.18 + Math.abs(s) * 0.18;
 
-      lLegX = s * 0.92;
-      rLegX = -s * 0.92;
-      lKneeX = Math.max(0, -c) * 0.96 + 0.14;
-      rKneeX = Math.max(0, c) * 0.96 + 0.14;
+      lLegX = s * 0.86;
+      rLegX = -s * 0.86;
+      lKneeX = Math.max(0, -c) * 0.92 + 0.15;
+      rKneeX = Math.max(0, c) * 0.92 + 0.15;
 
-      lArmX = -s * 0.88;
-      rArmX = s * 0.88;
-      lArmZ = 0.14;
-      rArmZ = -0.14;
-      // Athletic bent elbows pumping forward
-      lElbowX = -1.05 - Math.max(0, -s) * 0.2;
-      rElbowX = -1.05 - Math.max(0, s) * 0.2;
+      lArmX = -s * 0.84;
+      rArmX = s * 0.84;
+      lArmZ = 0.11;
+      rArmZ = -0.11;
+      lElbowX = -1.08 - Math.max(0, -s) * 0.22;
+      rElbowX = -1.08 - Math.max(0, s) * 0.22;
 
       const sign = s >= 0 ? 1 : -1;
       if (sign !== this.lastStepSign) {
@@ -147,34 +154,31 @@ export class CharacterAnimator {
       }
       blendRate = 14;
     } else {
-      // Jumping: distinguish upward launch vs descending anticipation
       const rising = velocityY > 0.5;
-      bodyLeanX = rising ? 0.06 : 0.12;
-      chestScaleY = rising ? 1.04 : 0.98;
-      chainBounceX = rising ? -0.15 : 0.32;
+      bodyLeanX = rising ? 0.05 : 0.12;
+      chestScaleY = rising ? 1.03 : 0.985;
+      chainBounceX = rising ? -0.12 : 0.26;
 
-      // Dynamic heroic tuck
-      lLegX = rising ? -0.58 : -0.25;
-      rLegX = rising ? 0.32 : -0.12;
-      lKneeX = rising ? 0.78 : 0.52;
-      rKneeX = rising ? 0.42 : 0.28;
+      lLegX = rising ? -0.54 : -0.22;
+      rLegX = rising ? 0.28 : -0.1;
+      lKneeX = rising ? 0.74 : 0.46;
+      rKneeX = rising ? 0.4 : 0.26;
 
-      lArmX = rising ? -0.82 : -0.35;
-      rArmX = rising ? -0.68 : -0.25;
-      lArmZ = rising ? 0.35 : 0.45;
-      rArmZ = rising ? -0.35 : -0.45;
-      lElbowX = -0.55;
-      rElbowX = -0.55;
+      lArmX = rising ? -0.78 : -0.32;
+      rArmX = rising ? -0.62 : -0.22;
+      lArmZ = rising ? 0.3 : 0.4;
+      rArmZ = rising ? -0.3 : -0.4;
+      lElbowX = -0.52;
+      rElbowX = -0.52;
       blendRate = 11;
     }
 
-    // Apply soft landing compression bounce smoothly
     const squashFactor = 1 - this.landSquash;
-    const stretchXZ = 1 + this.landSquash * 0.45;
+    const stretchXZ = 1 + this.landSquash * 0.35;
 
     rig.bodyPivot.position.y = THREE.MathUtils.damp(
       rig.bodyPivot.position.y,
-      bodyY - this.landSquash * 0.22,
+      bodyY - this.landSquash * 0.18,
       16,
       dt,
     );
@@ -185,6 +189,8 @@ export class CharacterAnimator {
       THREE.MathUtils.damp(rig.bodyPivot.scale.z, stretchXZ, 16, dt),
     );
 
+    rig.pelvis.rotation.z = THREE.MathUtils.damp(rig.pelvis.rotation.z, pelvisRollZ, blendRate, dt);
+    rig.pelvis.rotation.y = THREE.MathUtils.damp(rig.pelvis.rotation.y, pelvisTwistY, blendRate, dt);
     rig.chest.rotation.y = THREE.MathUtils.damp(rig.chest.rotation.y, chestTwistY, blendRate, dt);
     rig.head.rotation.x = THREE.MathUtils.damp(rig.head.rotation.x, headPitchX, blendRate, dt);
     rig.head.rotation.y = THREE.MathUtils.damp(rig.head.rotation.y, headTurnY, 7, dt);
@@ -214,23 +220,23 @@ export class CharacterAnimator {
     rig.bodyPivot.rotation.x = THREE.MathUtils.damp(rig.bodyPivot.rotation.x, 0.24, rate, dt);
     rig.bodyPivot.scale.set(1, 1, 1);
 
-    rig.chest.rotation.y = THREE.MathUtils.damp(rig.chest.rotation.y, -steerAngle * 0.28, rate, dt);
-    rig.head.rotation.x = THREE.MathUtils.damp(rig.head.rotation.x, -0.2, rate, dt);
-    rig.head.rotation.y = THREE.MathUtils.damp(rig.head.rotation.y, steerAngle * 0.45, rate, dt);
-    rig.chainGroup.rotation.x = THREE.MathUtils.damp(rig.chainGroup.rotation.x, 0.12, rate, dt);
+    rig.pelvis.rotation.z = THREE.MathUtils.damp(rig.pelvis.rotation.z, 0, rate, dt);
+    rig.pelvis.rotation.y = THREE.MathUtils.damp(rig.pelvis.rotation.y, 0, rate, dt);
+    rig.chest.rotation.y = THREE.MathUtils.damp(rig.chest.rotation.y, -steerAngle * 0.26, rate, dt);
+    rig.head.rotation.x = THREE.MathUtils.damp(rig.head.rotation.x, -0.19, rate, dt);
+    rig.head.rotation.y = THREE.MathUtils.damp(rig.head.rotation.y, steerAngle * 0.42, rate, dt);
+    rig.chainGroup.rotation.x = THREE.MathUtils.damp(rig.chainGroup.rotation.x, 0.1, rate, dt);
 
-    // Arms reaching forward onto handlebars
-    rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -1.08, rate, dt);
-    rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, -1.08, rate, dt);
-    rig.leftArm.rotation.z = THREE.MathUtils.damp(rig.leftArm.rotation.z, 0.26, rate, dt);
-    rig.rightArm.rotation.z = THREE.MathUtils.damp(rig.rightArm.rotation.z, -0.26, rate, dt);
-    rig.leftForearm.rotation.x = THREE.MathUtils.damp(rig.leftForearm.rotation.x, -0.45, rate, dt);
-    rig.rightForearm.rotation.x = THREE.MathUtils.damp(rig.rightForearm.rotation.x, -0.45, rate, dt);
+    rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -1.06, rate, dt);
+    rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, -1.06, rate, dt);
+    rig.leftArm.rotation.z = THREE.MathUtils.damp(rig.leftArm.rotation.z, 0.24, rate, dt);
+    rig.rightArm.rotation.z = THREE.MathUtils.damp(rig.rightArm.rotation.z, -0.24, rate, dt);
+    rig.leftForearm.rotation.x = THREE.MathUtils.damp(rig.leftForearm.rotation.x, -0.44, rate, dt);
+    rig.rightForearm.rotation.x = THREE.MathUtils.damp(rig.rightForearm.rotation.x, -0.44, rate, dt);
 
-    // Knees bent straddling fuel tank / pegs
-    rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, -1.18, rate, dt);
-    rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, -1.18, rate, dt);
-    rig.leftShin.rotation.x = THREE.MathUtils.damp(rig.leftShin.rotation.x, 1.38, rate, dt);
-    rig.rightShin.rotation.x = THREE.MathUtils.damp(rig.rightShin.rotation.x, 1.38, rate, dt);
+    rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, -1.16, rate, dt);
+    rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, -1.16, rate, dt);
+    rig.leftShin.rotation.x = THREE.MathUtils.damp(rig.leftShin.rotation.x, 1.36, rate, dt);
+    rig.rightShin.rotation.x = THREE.MathUtils.damp(rig.rightShin.rotation.x, 1.36, rate, dt);
   }
 }

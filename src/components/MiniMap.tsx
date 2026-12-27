@@ -81,7 +81,23 @@ export function MiniMap({ data, hud }: MiniMapProps) {
       ctx.fill();
     });
 
-    // Landmark pins (H Safe House, K Park, M Market, P Petrol, G Garage, R Residential)
+    // Roaming collectible coins (small bright gold dots during free roam)
+    if (hud.mission.phase === 'idle' && hud.minimapCoins.length > 0) {
+      hud.minimapCoins.forEach((coin) => {
+        const cx = toX(coin.x);
+        const cy = toY(coin.z);
+        ctx.fillStyle = '#0e151d';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 2.7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
+    // Landmark pins (H Safe House, K Park, M Market, P Petrol, G Garage, S Shop, R Residential)
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = '700 7.5px sans-serif';

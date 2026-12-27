@@ -173,6 +173,7 @@ export const MINIMAP_LANDMARKS: MinimapLandmark[] = [
   { id: 'lm_market', code: 'M', label: 'Market', x: -29, z: -29, color: '#f97316' },
   { id: 'lm_petrol', code: 'P', label: 'Petrol', x: 81, z: 29, color: '#ef4444' },
   { id: 'lm_garage', code: 'G', label: 'Garage', x: 81, z: 81, color: '#38bdf8' },
+  { id: 'lm_shop', code: 'S', label: 'Shop', x: 23, z: 11.5, color: '#f472b6' },
   { id: 'lm_homes', code: 'R', label: 'Homes', x: -81, z: 81, color: '#c084fc' },
 ];
 

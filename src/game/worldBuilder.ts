@@ -119,7 +119,8 @@ export function buildCityWorld(textures: ProceduralTextureSet): BuiltCityWorld {
   const asphaltMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: textures.asphalt,
-      roughness: 0.88,
+      roughnessMap: textures.asphaltRoughness,
+      roughness: 0.92,
       metalness: 0.04,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -170,12 +171,12 @@ export function buildCityWorld(textures: ProceduralTextureSet): BuiltCityWorld {
   );
   emissiveNightMats.push(lampBulbMat);
 
-  const facadeMaterials = textures.facades.map((tex) => {
+  const facadeMaterials = textures.facades.map((tex, idx) => {
     const m = trackMat(
       new THREE.MeshStandardMaterial({
         map: tex,
-        roughness: 0.82,
-        metalness: 0.04,
+        roughness: idx === 4 ? 0.68 : 0.84,
+        metalness: idx === 4 ? 0.18 : 0.04,
         emissive: 0x382810,
         emissiveIntensity: 0,
       }),

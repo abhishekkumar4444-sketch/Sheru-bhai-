@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import { CharacterAnimator, type CharacterAnimState } from './character/animator';
-import { buildSheruCharacterRig, type SheruCharacterRig } from './character/sheruModel';
-import type { ColliderBox, InputState } from './types';
+import {
+  buildSheruCharacterRig,
+  type CharacterTextureBundle,
+  type SheruCharacterRig,
+} from './character/sheruModel';
+import type { ColliderBox, InputState, OutfitPalette } from './types';
 import { PLAYABLE_HALF_SIZE } from './worldBuilder';
 
 const PLAYER_RADIUS = 0.5;
@@ -52,8 +56,8 @@ export class PlayerController {
   private coyoteTimer = 0;
   private jumpBufferTimer = 0;
 
-  constructor(contactShadowTexture: THREE.Texture) {
-    this.rig = buildSheruCharacterRig(contactShadowTexture);
+  constructor(textures: THREE.Texture | CharacterTextureBundle) {
+    this.rig = buildSheruCharacterRig(textures);
     this.group = this.rig.root;
     this.group.position.copy(this.position);
     this.group.rotation.y = this.yaw;
@@ -66,6 +70,10 @@ export class PlayerController {
   public setVisible(visible: boolean): void {
     this.group.visible = visible;
     this.rig.contactShadow.visible = visible;
+  }
+
+  public applyOutfit(palette: OutfitPalette): void {
+    this.rig.applyOutfit(palette);
   }
 
   public setPositionImmediate(x: number, y: number, z: number, yaw: number): void {

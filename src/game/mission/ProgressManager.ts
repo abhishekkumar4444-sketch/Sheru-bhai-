@@ -1,3 +1,4 @@
+import type { MoneyManager } from '../economy/MoneyManager';
 import type { MissionId, MissionStatus, ProgressSnapshot } from '../types';
 
 const STORAGE_KEY = 'sheru_bhai_progress_v1';
@@ -54,9 +55,16 @@ function sanitizeIdList(value: unknown, fallback: MissionId[]): MissionId[] {
  */
 export class ProgressManager {
   private state: StoredProgress;
+  private wallet: MoneyManager | null = null;
 
   constructor() {
     this.state = this.load();
+  }
+
+  public attachWallet(wallet: MoneyManager): void {
+    this.wallet = wallet;
+    this.state.coins = wallet.getBalance();
+    this.save();
   }
 
   private load(): StoredProgress {
@@ -102,7 +110,7 @@ export class ProgressManager {
   }
 
   public getCoins(): number {
-    return this.state.coins;
+    return this.wallet ? this.wallet.getBalance() : this.state.coins;
   }
 
   public isUnlocked(id: MissionId): boolean {
@@ -120,7 +128,13 @@ export class ProgressManager {
   }
 
   public addCoins(amount: number): number {
-    if (!Number.isFinite(amount) || amount <= 0) return this.state.coins;
+    if (!Number.isFinite(amount) || amount <= 0) return this.getCoins();
+    if (this.wallet) {
+      const next = this.wallet.addCoins(amount);
+      this.state.coins = next;
+      this.save();
+      return next;
+    }
     this.state.coins += Math.floor(amount);
     this.save();
     return this.state.coins;
@@ -142,7 +156,11 @@ export class ProgressManager {
     if (isFirstClear) {
       this.state.completedIds.push(id);
     }
-    this.state.coins += awardedCoins;
+    if (this.wallet) {
+      this.state.coins = this.wallet.addCoins(awardedCoins);
+    } else {
+      this.state.coins += awardedCoins;
+    }
 
     let unlockedNextId: MissionId | null = null;
     const idx = MISSION_ORDER.indexOf(id);
@@ -160,7 +178,7 @@ export class ProgressManager {
 
   public getSnapshot(): ProgressSnapshot {
     return {
-      coins: this.state.coins,
+      coins: this.getCoins(),
       completedIds: [...this.state.completedIds],
       unlockedIds: [...this.state.unlockedIds],
     };
@@ -168,6 +186,9 @@ export class ProgressManager {
 
   public resetProgress(): void {
     this.state = createDefaultProgress();
+    if (this.wallet) {
+      this.state.coins = this.wallet.getBalance();
+    }
     this.save();
   }
 }

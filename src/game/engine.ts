@@ -2,9 +2,20 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { ProceduralAudio } from './audio';
 import { ThirdPersonCameraController } from './cameraController';
+import {
+  GARAGE_LOCATION,
+  GARAGE_SPAWN_SLOTS,
+  SHOP_LOCATION,
+  findOutfitCatalogItem,
+  findVehicleCatalogItem,
+} from './economy/catalog';
+import { CoinCollectibleManager } from './economy/CoinCollectibleManager';
+import { GarageManager } from './economy/GarageManager';
+import { MoneyManager } from './economy/MoneyManager';
+import { ShopManager } from './economy/ShopManager';
 import { InputManager } from './inputManager';
 import { MissionManager, type MissionPhaseCallbackPayload } from './mission/MissionManager';
-import type { MissionRuntimeContext } from './mission/Mission';
+import { createBeaconMarker, type BeaconHandle, type MissionRuntimeContext } from './mission/Mission';
 import { NpcManager } from './npc/npcManager';
 import { PlayerController } from './playerController';
 import { createProceduralTextures, type ProceduralTextureSet } from './textures';
@@ -20,6 +31,8 @@ import type {
   MinimapVehicle,
   MissionId,
   NearbyVehiclePrompt,
+  ShopLocationKind,
+  ShopTransactionResult,
   TimeOfDayMode,
   WorldEntity,
 } from './types';
@@ -48,48 +61,48 @@ interface LightingPreset {
 
 const TIME_PRESETS: Record<TimeOfDayMode, LightingPreset> = {
   day: {
-    sky: 0x9ec5e3,
-    fog: 0xbfd5e6,
-    fogDensity: 0.0044,
-    hemiSky: 0xcbe6ff,
-    hemiGround: 0x8d7658,
-    hemiIntensity: 0.92,
-    sunColor: 0xffe7be,
-    sunIntensity: 1.85,
-    sunOffset: [34, 48, 28],
-    rimColor: 0x9dc2e6,
-    rimIntensity: 0.45,
-    exposure: 1.06,
+    sky: 0x93bfdf,
+    fog: 0xb9d3e6,
+    fogDensity: 0.0042,
+    hemiSky: 0xc8e4ff,
+    hemiGround: 0x7c674d,
+    hemiIntensity: 0.86,
+    sunColor: 0xffe4b3,
+    sunIntensity: 2.05,
+    sunOffset: [36, 50, 28],
+    rimColor: 0x97bee6,
+    rimIntensity: 0.52,
+    exposure: 1.05,
     nightFactor: 0,
   },
   sunset: {
-    sky: 0xcf8f6f,
-    fog: 0xc99878,
-    fogDensity: 0.005,
-    hemiSky: 0xffcfa1,
-    hemiGround: 0x624c3e,
-    hemiIntensity: 0.74,
-    sunColor: 0xffa863,
-    sunIntensity: 1.48,
-    sunOffset: [52, 18, 24],
-    rimColor: 0x8ea0c9,
-    rimIntensity: 0.36,
-    exposure: 1.02,
+    sky: 0xc98462,
+    fog: 0xc48e6f,
+    fogDensity: 0.0048,
+    hemiSky: 0xffc694,
+    hemiGround: 0x564134,
+    hemiIntensity: 0.68,
+    sunColor: 0xff9f54,
+    sunIntensity: 1.65,
+    sunOffset: [54, 17, 24],
+    rimColor: 0x8599c7,
+    rimIntensity: 0.42,
+    exposure: 1.03,
     nightFactor: 0.48,
   },
   night: {
-    sky: 0x0d1524,
-    fog: 0x121e33,
-    fogDensity: 0.0058,
-    hemiSky: 0x3b5682,
-    hemiGround: 0x1d2430,
-    hemiIntensity: 0.58,
-    sunColor: 0xa6c1ee,
-    sunIntensity: 0.84,
+    sky: 0x0b1322,
+    fog: 0x101c31,
+    fogDensity: 0.0056,
+    hemiSky: 0x3b5888,
+    hemiGround: 0x1a212c,
+    hemiIntensity: 0.54,
+    sunColor: 0xa4c2f2,
+    sunIntensity: 0.92,
     sunOffset: [-28, 42, -24],
-    rimColor: 0x4c6694,
-    rimIntensity: 0.3,
-    exposure: 0.96,
+    rimColor: 0x4d6aa0,
+    rimIntensity: 0.34,
+    exposure: 0.98,
     nightFactor: 1,
   },
 };
@@ -141,6 +154,12 @@ export class SheruGameEngine {
   private readonly trafficLights: TrafficLightSystem;
   private readonly traffic: TrafficManager;
   private readonly mission: MissionManager;
+  private readonly money: MoneyManager;
+  private readonly shop: ShopManager;
+  private readonly garage: GarageManager;
+  private readonly roamCoins: CoinCollectibleManager;
+  private readonly garageBeacon: BeaconHandle;
+  private readonly shopBeacon: BeaconHandle;
   private readonly vehicles: VehicleController[] = [];
   private readonly cameraController = new ThirdPersonCameraController();
   private readonly input = new InputManager();
@@ -153,6 +172,7 @@ export class SheruGameEngine {
   private screenState: GameScreenState = 'menu';
   private activeVehicle: VehicleController | null = null;
   private nearbyVehicle: VehicleController | null = null;
+  private nearbyLocation: ShopLocationKind | null = null;
   private noticeText: string | null = null;
   private noticeTimer = 0;
   private bumpCooldown = 0;
@@ -160,6 +180,7 @@ export class SheruGameEngine {
   private paused = false;
   private backgroundPaused = false;
   private lastLowFrameAt = 0;
+  private beaconElapsed = 0;
 
   // Time-of-day lighting state (zero per-frame allocations)
   private timeOfDay: TimeOfDayMode = 'day';
@@ -295,8 +316,8 @@ export class SheruGameEngine {
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0005;
-    this.sunLight.shadow.normalBias = 0.025;
+    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.normalBias = 0.032;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
@@ -325,30 +346,77 @@ export class SheruGameEngine {
     this.traffic.setNightFactor(0);
     this.scene.add(this.traffic.root);
 
-    this.mission = new MissionManager(this.textures.contactShadow);
+    this.money = new MoneyManager();
+    this.shop = new ShopManager(this.money);
+    this.garage = new GarageManager(this.money, this.shop);
+
+    this.mission = new MissionManager({
+      contactShadow: this.textures.contactShadow,
+      khakiUniform: this.textures.khakiUniform,
+      pantsFabric: this.textures.pantsFabric,
+      humanFace: this.textures.humanFace,
+      policeDecal: this.textures.policeDecal,
+    });
+    this.mission.progress.attachWallet(this.money);
     this.mission.setNightFactor(0);
     this.scene.add(this.mission.root);
 
-    this.player = new PlayerController(this.textures.contactShadow);
+    // Part 9 open-world roaming collectible coins
+    this.roamCoins = new CoinCollectibleManager(this.city.groundHeightAt);
+    this.scene.add(this.roamCoins.root);
+
+    // Part 9 Garage (G) & Auto/Style Shop (S) 3D world beacon markers
+    this.garageBeacon = createBeaconMarker(GARAGE_LOCATION.colorHex, 2.8);
+    this.garageBeacon.group.position.set(
+      GARAGE_LOCATION.x,
+      Math.max(0, this.city.groundHeightAt(GARAGE_LOCATION.x, GARAGE_LOCATION.z)),
+      GARAGE_LOCATION.z,
+    );
+    this.scene.add(this.garageBeacon.group);
+
+    this.shopBeacon = createBeaconMarker(SHOP_LOCATION.colorHex, 2.7);
+    this.shopBeacon.group.position.set(
+      SHOP_LOCATION.x,
+      Math.max(0, this.city.groundHeightAt(SHOP_LOCATION.x, SHOP_LOCATION.z)),
+      SHOP_LOCATION.z,
+    );
+    this.scene.add(this.shopBeacon.group);
+
+    this.player = new PlayerController({
+      contactShadow: this.textures.contactShadow,
+      shirtFabric: this.textures.shirtFabric,
+      pantsFabric: this.textures.pantsFabric,
+      humanFace: this.textures.humanFace,
+    });
+    const savedOutfit = findOutfitCatalogItem(this.shop.getSelectedOutfitId());
+    if (savedOutfit) {
+      this.player.applyOutfit(savedOutfit.palette);
+    }
     this.scene.add(this.player.group);
 
-    // Drivable Car parked ahead-right on Sheru Chowk ring asphalt
+    // Drivable Car parked ahead-right on Sheru Chowk ring asphalt (restores saved selection & paint)
     const car = new VehicleController(
-      CAR_CONFIG,
+      { ...CAR_CONFIG },
       new THREE.Vector3(9.4, 0, 7.2),
       Math.PI * 1.18,
       this.textures.contactShadow,
     );
+    const savedCar = this.garage.getSelectedVehicle('car');
+    car.applyAppearanceSpec(savedCar);
+    car.setHealthPercent(this.garage.getHealth(savedCar.id));
     this.vehicles.push(car);
     this.scene.add(car.group);
 
-    // Drivable Motorcycle parked ahead-left on Sheru Chowk ring asphalt
+    // Drivable Motorcycle parked ahead-left on Sheru Chowk ring asphalt (restores saved selection & paint)
     const bike = new VehicleController(
-      BIKE_CONFIG,
+      { ...BIKE_CONFIG },
       new THREE.Vector3(-9.2, 0, 8.2),
       Math.PI * 0.82,
       this.textures.contactShadow,
     );
+    const savedBike = this.garage.getSelectedVehicle('bike');
+    bike.applyAppearanceSpec(savedBike);
+    bike.setHealthPercent(this.garage.getHealth(savedBike.id));
     this.vehicles.push(bike);
     this.scene.add(bike.group);
 
@@ -660,7 +728,12 @@ export class SheruGameEngine {
   }
 
   public startMissionById(id: MissionId): boolean {
-    if (this.mission.getPhase() === 'active') return false;
+    if (this.mission.getPhase() !== 'idle' || this.mission.getActiveMissionId() !== null) {
+      return false;
+    }
+    if (!this.mission.progress.isUnlocked(id)) {
+      return false;
+    }
     this.npcs.closeDialogue();
     this.audio.unlock();
     this.positionPlayerForMission(id);
@@ -715,6 +788,116 @@ export class SheruGameEngine {
     this.mission.resetProgress();
     this.audio.setChaseMusic(false);
     this.publishHud(false, false);
+  }
+
+  // --- Part 9 Economy, Shop, Garage & Outfit Public API ---
+  public buyVehicle(id: string): ShopTransactionResult {
+    this.audio.unlock();
+    const res = this.shop.buyVehicle(id);
+    if (res.ok && res.code === 'purchased') {
+      this.audio.playPurchase();
+      this.showNotice(res.message);
+    }
+    this.publishHud(false, false);
+    return res;
+  }
+
+  public selectAndSpawnVehicle(id: string): ShopTransactionResult {
+    this.audio.unlock();
+    const res = this.garage.selectVehicle(id);
+    if (!res.ok) {
+      this.publishHud(false, false);
+      return res;
+    }
+
+    const spec = findVehicleCatalogItem(id);
+    if (!spec) {
+      this.publishHud(false, false);
+      return { ok: false, code: 'not_found', message: 'Vehicle not found.' };
+    }
+    const slotVeh = this.vehicles.find((v) => v.config.kind === spec.kind);
+    if (slotVeh) {
+      if (this.activeVehicle === slotVeh) {
+        this.clearActiveVehicleForMissionTransition();
+        const safe = GARAGE_SPAWN_SLOTS[spec.kind];
+        const y = Math.max(0, this.city.groundHeightAt(safe.x, safe.z + 2.5));
+        this.player.setPositionImmediate(safe.x, y, safe.z + 2.5, Math.PI);
+      }
+      slotVeh.applyAppearanceSpec(spec);
+      slotVeh.setHealthPercent(this.garage.getHealth(spec.id));
+      const spawn = GARAGE_SPAWN_SLOTS[spec.kind];
+      slotVeh.setTransformImmediate(spawn.x, spawn.z, spawn.yaw);
+    }
+    this.audio.playPurchase();
+    this.showNotice(res.message);
+    this.publishHud(false, false);
+    return res;
+  }
+
+  public repairVehicle(id: string): ShopTransactionResult {
+    this.audio.unlock();
+    const res = this.garage.repairVehicle(id);
+    if (res.ok && res.code === 'repaired') {
+      this.audio.playRepair();
+      const veh = this.vehicles.find((v) => v.config.id === id);
+      veh?.setHealthPercent(100);
+      this.showNotice(res.message);
+    }
+    this.publishHud(false, false);
+    return res;
+  }
+
+  public buyOutfit(id: string): ShopTransactionResult {
+    this.audio.unlock();
+    const res = this.shop.buyOutfit(id);
+    if (res.ok && res.code === 'purchased') {
+      const outfit = findOutfitCatalogItem(id);
+      if (outfit) this.player.applyOutfit(outfit.palette);
+      this.audio.playPurchase();
+      this.showNotice(res.message);
+    }
+    this.publishHud(false, false);
+    return res;
+  }
+
+  public selectOutfit(id: string): ShopTransactionResult {
+    this.audio.unlock();
+    const res = this.shop.selectOutfit(id);
+    if (res.ok) {
+      const outfit = findOutfitCatalogItem(id);
+      if (outfit) this.player.applyOutfit(outfit.palette);
+      this.audio.playCheckpoint();
+      this.showNotice(res.message);
+    }
+    this.publishHud(false, false);
+    return res;
+  }
+
+  public resetEconomyProgress(): void {
+    this.money.reset();
+    this.shop.reset();
+    this.garage.reset();
+    this.roamCoins.resetAll();
+    const defOutfit = findOutfitCatalogItem(this.shop.getSelectedOutfitId());
+    if (defOutfit) this.player.applyOutfit(defOutfit.palette);
+    this.vehicles.forEach((v) => {
+      const spec = this.garage.getSelectedVehicle(v.config.kind);
+      v.applyAppearanceSpec(spec);
+      v.setHealthPercent(100);
+    });
+    this.publishHud(false, false);
+  }
+
+  private resolveNearbyShopLocation(x: number, z: number): ShopLocationKind | null {
+    if (
+      Math.hypot(x - GARAGE_LOCATION.x, z - GARAGE_LOCATION.z) <= GARAGE_LOCATION.interactRadius
+    ) {
+      return 'garage';
+    }
+    if (Math.hypot(x - SHOP_LOCATION.x, z - SHOP_LOCATION.z) <= SHOP_LOCATION.interactRadius) {
+      return 'shop';
+    }
+    return null;
   }
 
   public resetPlayer(): void {
@@ -921,6 +1104,20 @@ export class SheruGameEngine {
       minimapNpcs: this.npcs.getMinimapNpcs(),
       minimapTraffic: this.traffic.getMinimapTraffic(),
       mission: this.mission.getHudState(),
+      economy: {
+        coins: this.money.getBalance(),
+        ownedVehicleIds: this.shop.getOwnedVehicleIds(),
+        selectedCarId: this.garage.getSelectedCarId(),
+        selectedBikeId: this.garage.getSelectedBikeId(),
+        vehicleHealth: this.garage.getHealthMap(),
+        ownedOutfitIds: this.shop.getOwnedOutfitIds(),
+        selectedOutfitId: this.shop.getSelectedOutfitId(),
+        collectedCoinsCount: this.roamCoins.getCollectedCount(),
+        totalRoamCoins: this.roamCoins.getTotalCount(),
+      },
+      nearbyLocation: this.mission.getPhase() === 'idle' ? this.nearbyLocation : null,
+      minimapCoins: this.roamCoins.getMinimapCoins(),
+      activeVehicleHealth: isDriving ? this.garage.getHealth(this.activeVehicle!.config.id) : null,
       notice: this.noticeText,
     });
   }
@@ -1018,6 +1215,7 @@ export class SheruGameEngine {
       this.city.setNightFactor(this.currentNightFactor);
       this.traffic.setNightFactor(this.currentNightFactor);
       this.mission.setNightFactor(this.currentNightFactor);
+      this.roamCoins.setNightFactor(this.currentNightFactor);
     }
   }
 
@@ -1045,6 +1243,16 @@ export class SheruGameEngine {
 
     this.updateEnvironmentLighting(dt);
     this.trafficLights.update(dt);
+
+    // Animate Garage & Shop 3D beacons subtly
+    this.beaconElapsed += dt;
+    const hideShopBeacons = this.mission.getPhase() === 'active';
+    this.garageBeacon.group.visible = !hideShopBeacons;
+    this.shopBeacon.group.visible = !hideShopBeacons;
+    if (!hideShopBeacons) {
+      this.garageBeacon.update(this.beaconElapsed, dt);
+      this.shopBeacon.update(this.beaconElapsed + 1.2, dt);
+    }
 
     let isMoving = false;
     let isRunning = false;
@@ -1131,6 +1339,7 @@ export class SheruGameEngine {
         if (this.activeVehicle) {
           // --- DRIVING MODE ---
           const veh = this.activeVehicle;
+          const speedBefore = Math.abs(veh.forwardSpeed);
           let bumped = false;
 
           for (let i = 0; i < this.vehicles.length; i++) {
@@ -1159,9 +1368,12 @@ export class SheruGameEngine {
           );
           if (hitTraffic) bumped = true;
 
-          if (bumped && this.bumpCooldown <= 0 && Math.abs(veh.forwardSpeed) > 2.2) {
+          if (bumped && this.bumpCooldown <= 0 && speedBefore > 3.2) {
             this.audio.playBump();
-            this.bumpCooldown = 0.25;
+            const dmg = Math.min(12, Math.max(2, Math.round(speedBefore * 0.45)));
+            const nextHp = this.garage.applyDamage(veh.config.id, dmg);
+            veh.setHealthPercent(nextHp);
+            this.bumpCooldown = 0.45;
           }
 
           // Keep Sheru's vehicle transform synced after traffic push-out
@@ -1201,6 +1413,24 @@ export class SheruGameEngine {
             this.makeMissionContext(veh.position.x, veh.position.z, true),
             handleMissionPhase,
           );
+          this.roamCoins.update(
+            dt,
+            veh.position.x,
+            veh.position.z,
+            true,
+            this.quality,
+            this.mission.getPhase() === 'active',
+            (value, remaining) => {
+              this.money.addCoins(value);
+              this.audio.playCoinPickup();
+              this.showNotice(
+                remaining > 0
+                  ? `+${value} coins! (${remaining} left in city)`
+                  : `+${value} coins! All city coins collected!`,
+              );
+            },
+          );
+          this.nearbyLocation = this.resolveNearbyShopLocation(veh.position.x, veh.position.z);
 
           this.audio.updateEngineHum(
             true,
@@ -1276,6 +1506,27 @@ export class SheruGameEngine {
             dt,
             this.makeMissionContext(this.player.position.x, this.player.position.z, false),
             handleMissionPhase,
+          );
+          this.roamCoins.update(
+            dt,
+            this.player.position.x,
+            this.player.position.z,
+            false,
+            this.quality,
+            this.mission.getPhase() === 'active',
+            (value, remaining) => {
+              this.money.addCoins(value);
+              this.audio.playCoinPickup();
+              this.showNotice(
+                remaining > 0
+                  ? `+${value} coins! (${remaining} left in city)`
+                  : `+${value} coins! All city coins collected!`,
+              );
+            },
+          );
+          this.nearbyLocation = this.resolveNearbyShopLocation(
+            this.player.position.x,
+            this.player.position.z,
           );
 
           this.nearbyVehicle = this.findClosestEnterableVehicle();
@@ -1359,6 +1610,9 @@ export class SheruGameEngine {
     this.trafficLights.dispose();
     this.traffic.dispose();
     this.mission.dispose();
+    this.roamCoins.dispose();
+    this.garageBeacon.dispose();
+    this.shopBeacon.dispose();
     this.player.dispose();
     this.city.dispose();
     this.textures.dispose();

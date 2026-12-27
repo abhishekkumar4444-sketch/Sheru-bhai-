@@ -21,18 +21,27 @@ import {
   Pause,
   RotateCcw,
   ShieldAlert,
+  ShoppingBag,
   Sun,
   Sunset,
   Trophy,
   Volume2,
   VolumeX,
+  Wrench,
   X,
   Zap,
 } from 'lucide-react';
+import { GarageShopModal } from './components/GarageShopModal';
 import { MiniMap } from './components/MiniMap';
 import { MissionListModal } from './components/MissionListModal';
 import { PauseModal } from './components/PauseModal';
 import { VirtualJoystick } from './components/VirtualJoystick';
+import {
+  DEFAULT_BIKE_ID,
+  DEFAULT_CAR_ID,
+  DEFAULT_OUTFIT_ID,
+  ROAM_COIN_SPAWNS,
+} from './game/economy/catalog';
 import { SheruGameEngine } from './game/engine';
 import {
   enterImmersiveFullscreen,
@@ -48,6 +57,7 @@ import type {
   HudSnapshot,
   MinimapData,
   MissionId,
+  ShopTab,
   TimeOfDayMode,
 } from './game/types';
 
@@ -170,6 +180,23 @@ const INITIAL_HUD: HudSnapshot = {
     missionList: [],
     lastReward: null,
   },
+  economy: {
+    coins: 0,
+    ownedVehicleIds: [DEFAULT_CAR_ID, DEFAULT_BIKE_ID],
+    selectedCarId: DEFAULT_CAR_ID,
+    selectedBikeId: DEFAULT_BIKE_ID,
+    vehicleHealth: {
+      [DEFAULT_CAR_ID]: 100,
+      [DEFAULT_BIKE_ID]: 100,
+    },
+    ownedOutfitIds: [DEFAULT_OUTFIT_ID],
+    selectedOutfitId: DEFAULT_OUTFIT_ID,
+    collectedCoinsCount: 0,
+    totalRoamCoins: ROAM_COIN_SPAWNS.length,
+  },
+  nearbyLocation: null,
+  minimapCoins: [],
+  activeVehicleHealth: null,
   notice: null,
 };
 
@@ -197,6 +224,8 @@ export default function App() {
   const [cameraView, setCameraView] = useState<CameraViewMode>('mid');
   const [paused, setPaused] = useState(false);
   const [missionsOpen, setMissionsOpen] = useState(false);
+  const [shopOpen, setShopOpen] = useState(false);
+  const [shopTab, setShopTab] = useState<ShopTab>('garage');
   const [settings, setSettings] = useState<ControlSettings>(() => loadControlSettings());
   const [muted, setMuted] = useState<boolean>(() => loadAppPrefs().muted);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(() => isFullscreenActive());
@@ -307,6 +336,7 @@ export default function App() {
     setScreen('playing');
     setPaused(false);
     setMissionsOpen(false);
+    setShopOpen(false);
     lastDistrictRef.current = hud.districtName;
     setLocationBanner({
       name: hud.districtName,
@@ -339,19 +369,27 @@ export default function App() {
     engineRef.current?.setTouchSteerRight(false);
   }, []);
 
-  // Automatically suspend WebGL rendering when Pause or Missions modal is open
+  // Automatically suspend WebGL rendering & hide controls when Pause, Missions, or Garage/Shop is open
   useEffect(() => {
-    const shouldPause = screen === 'playing' && (paused || missionsOpen);
+    const shouldPause = screen === 'playing' && (paused || missionsOpen || shopOpen);
     engineRef.current?.setPaused(shouldPause);
     if (shouldPause) {
       clearHeldControls();
     }
-  }, [screen, paused, missionsOpen, clearHeldControls]);
+  }, [screen, paused, missionsOpen, shopOpen, clearHeldControls]);
+
+  const handleOpenShop = useCallback((tab: ShopTab) => {
+    setPaused(false);
+    setMissionsOpen(false);
+    setShopTab(tab);
+    setShopOpen(true);
+  }, []);
 
   const handleReturnMenu = useCallback(() => {
     setScreen('menu');
     setPaused(false);
     setMissionsOpen(false);
+    setShopOpen(false);
     setLocationBanner(null);
     clearHeldControls();
     engineRef.current?.quitMission(true);
@@ -361,6 +399,7 @@ export default function App() {
     e?.stopPropagation();
     setPaused(false);
     setMissionsOpen(false);
+    setShopOpen(false);
     engineRef.current?.startMission();
   }, []);
 
@@ -411,20 +450,25 @@ export default function App() {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
       if (e.code === 'Escape' || e.code === 'KeyP') {
-        if (missionsOpen) {
+        if (shopOpen) {
+          setShopOpen(false);
+        } else if (missionsOpen) {
           setMissionsOpen(false);
         } else if (hud.mission.phase !== 'complete' && hud.mission.phase !== 'failed') {
           setPaused((prev) => !prev);
         }
         return;
       }
-      if (e.code === 'KeyM' && !paused && !missionsOpen) {
+      if (e.code === 'KeyM' && !paused && !missionsOpen && !shopOpen) {
         engineRef.current?.startMission();
+      }
+      if (e.code === 'KeyG' && !paused && !missionsOpen && !shopOpen) {
+        handleOpenShop('garage');
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [screen, paused, missionsOpen, hud.mission.phase]);
+  }, [screen, paused, missionsOpen, shopOpen, hud.mission.phase, handleOpenShop]);
 
   const handleToggleQuality = useCallback(() => {
     setQuality((prev) => {
@@ -556,11 +600,21 @@ export default function App() {
         engineRef.current?.triggerInteract();
       } else if (hud.activeDialogue || hud.nearbyNpc) {
         engineRef.current?.triggerTalk();
+      } else if (hud.mission.phase === 'idle' && hud.nearbyLocation) {
+        handleOpenShop(hud.nearbyLocation === 'garage' ? 'garage' : 'vehicles');
       } else if (hud.mission.phase === 'idle' && hud.mission.nearStart) {
         engineRef.current?.startMission();
       }
     },
-    [hud.nearbyVehicle, hud.activeDialogue, hud.nearbyNpc, hud.mission.phase, hud.mission.nearStart],
+    [
+      hud.nearbyVehicle,
+      hud.activeDialogue,
+      hud.nearbyNpc,
+      hud.mission.phase,
+      hud.mission.nearStart,
+      hud.nearbyLocation,
+      handleOpenShop,
+    ],
   );
 
   const bindDriveHold = (
@@ -733,18 +787,35 @@ export default function App() {
             <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
               {/* Coins Wallet */}
               <div
-                title="Collected coins"
+                title="Virtual coin balance"
                 className="flex h-10 items-center gap-1 rounded-md border border-amber-300/45 bg-[#0f1720]/86 px-2.5 text-xs font-bold tabular-nums text-amber-200 whitespace-nowrap shrink-0"
               >
                 <Coins className="h-3.5 w-3.5 text-amber-300" />
-                <span>{hud.mission.coins}</span>
+                <span>{hud.economy.coins}</span>
               </div>
+
+              {/* Garage & Shop Quick Button */}
+              <button
+                type="button"
+                onClick={() => handleOpenShop(hud.nearbyLocation === 'shop' ? 'vehicles' : 'garage')}
+                title="Open Garage & Shop (G)"
+                aria-label="Open Garage and Shop"
+                className={`cursor-pointer flex h-10 items-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  shopOpen
+                    ? 'border-sky-200 bg-sky-600 text-white'
+                    : 'border-sky-300/45 bg-[#0f1720]/86 text-sky-100 hover:bg-[#1c2834]'
+                }`}
+              >
+                <Wrench className="h-4 w-4 text-sky-300" />
+                <span className="hidden sm:inline">Garage</span>
+              </button>
 
               {/* Mission List Button */}
               <button
                 type="button"
                 onClick={() => {
                   setPaused(false);
+                  setShopOpen(false);
                   setMissionsOpen((o) => !o);
                 }}
                 title="Open mission list"
@@ -797,6 +868,7 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   setMissionsOpen(false);
+                  setShopOpen(false);
                   setPaused(true);
                 }}
                 title="Pause & settings"
@@ -895,7 +967,8 @@ export default function App() {
             </div>
           )}
 
-          {/* Shared Floating Center Prompts (kept above bottom controls so controls never shift or clip) */}
+          {/* Shared Floating Center Prompts (hidden while Garage/Shop, Missions, or Pause is open) */}
+          {!shopOpen && !missionsOpen && !paused && (
           <div className="pointer-events-none absolute bottom-[clamp(104px,31dvh,148px)] left-1/2 z-20 flex w-[min(92vw,420px)] -translate-x-1/2 flex-col items-center gap-2">
             {/* Active Hindi NPC Dialogue Card */}
             {!hud.isDriving && hud.activeDialogue && (
@@ -953,6 +1026,33 @@ export default function App() {
               </button>
             )}
 
+            {/* Garage / Shop Beacon Prompt (works both on foot AND while driving) */}
+            {hud.mission.phase === 'idle' && hud.nearbyLocation && (
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  handleOpenShop(hud.nearbyLocation === 'garage' ? 'garage' : 'vehicles');
+                }}
+                className={`pointer-events-auto cursor-pointer flex max-w-full items-center gap-1.5 rounded-md border-2 px-3.5 py-1.5 font-display text-base font-bold tracking-wider text-white shadow-xl transition-transform active:scale-95 sm:text-xl ${
+                  hud.nearbyLocation === 'garage'
+                    ? 'border-sky-200 bg-sky-700 hover:bg-sky-600'
+                    : 'border-pink-200 bg-pink-700 hover:bg-pink-600'
+                }`}
+              >
+                {hud.nearbyLocation === 'garage' ? (
+                  <Wrench className="h-4 w-4 sm:h-5 sm:w-5" />
+                ) : (
+                  <ShoppingBag className="h-4 w-4 sm:h-5 sm:w-5" />
+                )}
+                <span>
+                  {hud.nearbyLocation === 'garage'
+                    ? 'Open Bhai Garage'
+                    : 'Open Auto & Style Shop'}
+                </span>
+              </button>
+            )}
+
             {/* Context prompts for Talk & Enter Vehicle */}
             {!hud.isDriving && !hud.activeDialogue && (hud.nearbyNpc || hud.nearbyVehicle) && (
               <div className="flex flex-wrap items-center justify-center gap-2">
@@ -991,9 +1091,10 @@ export default function App() {
               </div>
             )}
           </div>
+          )}
 
-          {/* Bottom Controls: On-Foot Mode OR Vehicle Driving Mode (100% open center for camera drag) */}
-          {!hud.isDriving ? (
+          {/* Bottom Controls: Completely hidden while Garage/Shop modal is open and restored on Back */}
+          {shopOpen || missionsOpen || paused ? null : !hud.isDriving ? (
             <div className="pointer-events-none flex w-full items-end justify-between gap-2">
               {/* Bottom-Left Safe Area: Responsive Virtual Joystick */}
               <div className="pointer-events-auto shrink-0">
@@ -1026,18 +1127,26 @@ export default function App() {
                       ? `Enter ${hud.nearbyVehicle.kind}`
                       : hud.nearbyNpc || hud.activeDialogue
                         ? 'Talk to NPC'
-                        : hud.mission.phase === 'idle' && hud.mission.nearStart
-                          ? 'Start nearby mission'
-                          : 'Use or interact'
+                        : hud.mission.phase === 'idle' && hud.nearbyLocation
+                          ? hud.nearbyLocation === 'garage'
+                            ? 'Open Bhai Garage'
+                            : 'Open Auto and Style Shop'
+                          : hud.mission.phase === 'idle' && hud.mission.nearStart
+                            ? 'Start nearby mission'
+                            : 'Use or interact'
                   }
                   className={`btn-interact cursor-pointer flex touch-none flex-col items-center justify-center rounded-full border-2 text-white shadow-lg transition-all active:scale-95 ${
                     hud.nearbyVehicle
                       ? 'border-amber-100 bg-[#e07136]'
                       : hud.nearbyNpc || hud.activeDialogue
                         ? 'border-sky-200 bg-[#1e4d7a]'
-                        : hud.mission.phase === 'idle' && hud.mission.nearStart
-                          ? 'border-amber-200 bg-[#b83227]'
-                          : 'border-white/25 bg-[#0f1720]/58 text-white/70'
+                        : hud.mission.phase === 'idle' && hud.nearbyLocation
+                          ? hud.nearbyLocation === 'garage'
+                            ? 'border-sky-200 bg-sky-700'
+                            : 'border-pink-200 bg-pink-700'
+                          : hud.mission.phase === 'idle' && hud.mission.nearStart
+                            ? 'border-amber-200 bg-[#b83227]'
+                            : 'border-white/25 bg-[#0f1720]/58 text-white/70'
                   }`}
                 >
                   {hud.nearbyVehicle ? (
@@ -1048,6 +1157,12 @@ export default function App() {
                     )
                   ) : hud.nearbyNpc || hud.activeDialogue ? (
                     <MessageCircle className="h-4 w-4 sm:h-5 sm:w-5" />
+                  ) : hud.mission.phase === 'idle' && hud.nearbyLocation ? (
+                    hud.nearbyLocation === 'garage' ? (
+                      <Wrench className="h-4 w-4 sm:h-5 sm:w-5" />
+                    ) : (
+                      <ShoppingBag className="h-4 w-4 sm:h-5 sm:w-5" />
+                    )
                   ) : hud.mission.phase === 'idle' && hud.mission.nearStart ? (
                     <Flag className="h-4 w-4 sm:h-5 sm:w-5" />
                   ) : (
@@ -1058,9 +1173,13 @@ export default function App() {
                       ? 'DRIVE'
                       : hud.nearbyNpc || hud.activeDialogue
                         ? 'TALK'
-                        : hud.mission.phase === 'idle' && hud.mission.nearStart
-                          ? 'PLAY'
-                          : 'USE'}
+                        : hud.mission.phase === 'idle' && hud.nearbyLocation
+                          ? hud.nearbyLocation === 'garage'
+                            ? 'GARAGE'
+                            : 'SHOP'
+                          : hud.mission.phase === 'idle' && hud.mission.nearStart
+                            ? 'PLAY'
+                            : 'USE'}
                   </span>
                 </button>
 
@@ -1162,6 +1281,24 @@ export default function App() {
                       {hud.vehicleGear}
                     </span>
                   </div>
+                  {hud.activeVehicleHealth !== null && (
+                    <div className="ml-1 flex flex-col items-end border-l border-white/15 pl-2 leading-tight">
+                      <span className="text-[9px] font-semibold uppercase tracking-wider text-white/55">
+                        HP
+                      </span>
+                      <span
+                        className={`text-xs font-bold tabular-nums ${
+                          hud.activeVehicleHealth >= 70
+                            ? 'text-emerald-300'
+                            : hud.activeVehicleHealth >= 40
+                              ? 'text-amber-300'
+                              : 'text-red-400'
+                        }`}
+                      >
+                        {hud.activeVehicleHealth}%
+                      </span>
+                    </div>
+                  )}
                 </div>
                 <span className="menu-hints-desktop hidden lg:block text-[11px] text-white/80 whitespace-nowrap">
                   W / ↑ Gas · S / ↓ Brake &amp; Reverse · A/D Steer · F Exit
@@ -1219,36 +1356,36 @@ export default function App() {
 
           {/* Mission Complete / Failed End Screen Overlays */}
           {(hud.mission.phase === 'complete' || hud.mission.phase === 'failed') && (
-            <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-[#0a1017]/82 px-5">
+            <div className="safe-area-hud pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-[#0a1017]/84">
               <div
-                className={`w-full max-w-sm rounded-xl border-2 bg-[#0d141c]/96 p-6 text-center text-white shadow-2xl ${
+                className={`max-h-[94dvh] w-full max-w-md overflow-y-auto rounded-xl border-2 bg-[#0d141c]/96 p-4 text-center text-white shadow-2xl sm:p-6 ${
                   hud.mission.phase === 'complete'
                     ? 'border-amber-300/80'
                     : 'border-red-400/80'
                 }`}
               >
-                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-white/10">
+                <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-white/10 sm:h-14 sm:w-14">
                   {hud.mission.phase === 'complete' ? (
-                    <Trophy className="h-8 w-8 text-amber-300" />
+                    <Trophy className="h-6 w-6 text-amber-300 sm:h-8 sm:w-8" />
                   ) : (
-                    <ShieldAlert className="h-8 w-8 text-red-400" />
+                    <ShieldAlert className="h-6 w-6 text-red-400 sm:h-8 sm:w-8" />
                   )}
                 </div>
 
                 <h2
-                  className={`mt-3 font-display text-4xl font-extrabold tracking-wide ${
+                  className={`mt-2 font-display text-3xl font-extrabold tracking-wide sm:mt-3 sm:text-4xl ${
                     hud.mission.phase === 'complete' ? 'text-amber-300' : 'text-red-400'
                   }`}
                 >
                   {hud.mission.phase === 'complete' ? 'MISSION COMPLETE' : 'MISSION FAILED'}
                 </h2>
 
-                <p className="mt-1 text-xs font-semibold uppercase tracking-wider text-white/65">
+                <p className="mt-0.5 text-[11px] font-semibold uppercase tracking-wider text-white/65 sm:mt-1 sm:text-xs">
                   {hud.mission.title}
                 </p>
 
                 {hud.mission.eventBanner && (
-                  <div className="mt-4 rounded-lg border border-white/15 bg-white/5 px-3.5 py-2.5 text-sm leading-relaxed text-slate-100">
+                  <div className="mt-2.5 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs leading-snug text-slate-100 sm:mt-4 sm:px-3.5 sm:py-2.5 sm:text-sm">
                     <span className="font-bold text-amber-200">
                       {hud.mission.eventBanner.speaker}:{' '}
                     </span>
@@ -1256,10 +1393,10 @@ export default function App() {
                   </div>
                 )}
 
-                <div className="mt-4 flex flex-wrap items-center justify-center gap-5 text-xs text-white/80">
+                <div className="mt-2.5 flex flex-wrap items-center justify-center gap-5 text-xs text-white/80 sm:mt-4">
                   <div>
                     <div className="uppercase tracking-wider text-white/50">Time</div>
-                    <div className="mt-0.5 font-display text-2xl font-bold tabular-nums text-white">
+                    <div className="mt-0.5 font-display text-xl font-bold tabular-nums text-white sm:text-2xl">
                       {hud.mission.phase === 'complete'
                         ? `${Math.max(1, hud.mission.duration - hud.mission.timeRemaining)}s`
                         : `${Math.max(0, Math.round(hud.mission.duration - hud.mission.timeRemaining))}s / ${hud.mission.duration}s`}
@@ -1268,8 +1405,8 @@ export default function App() {
                   {hud.mission.phase === 'complete' && hud.mission.lastReward && (
                     <div>
                       <div className="uppercase tracking-wider text-white/50">Reward</div>
-                      <div className="mt-0.5 flex items-center justify-center gap-1 font-display text-2xl font-bold tabular-nums text-amber-300">
-                        <Coins className="h-5 w-5" />
+                      <div className="mt-0.5 flex items-center justify-center gap-1 font-display text-xl font-bold tabular-nums text-amber-300 sm:text-2xl">
+                        <Coins className="h-4 w-4 sm:h-5 sm:w-5" />
                         <span>
                           +{hud.mission.lastReward.awardedCoins + hud.mission.lastReward.pickupCoins}
                         </span>
@@ -1279,16 +1416,16 @@ export default function App() {
                 </div>
 
                 {hud.mission.phase === 'complete' && hud.mission.lastReward?.unlockedNextTitle && (
-                  <div className="mt-3 rounded-md border border-emerald-400/45 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200">
+                  <div className="mt-2.5 rounded-md border border-emerald-400/45 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 sm:mt-3">
                     Unlocked: {hud.mission.lastReward.unlockedNextTitle}
                   </div>
                 )}
 
-                <div className="mt-6 flex flex-col gap-2.5">
+                <div className="mt-3.5 flex flex-col gap-2 sm:mt-6 sm:gap-2.5">
                   <button
                     type="button"
                     onClick={handleRestartMission}
-                    className="cursor-pointer flex w-full items-center justify-center gap-2 rounded-md bg-[#e07136] px-4 py-2.5 font-display text-xl font-bold tracking-wider text-white transition-colors hover:bg-[#ee7e43] active:scale-[0.98]"
+                    className="cursor-pointer flex w-full items-center justify-center gap-2 rounded-md bg-[#e07136] px-4 py-2 font-display text-lg font-bold tracking-wider text-white transition-colors hover:bg-[#ee7e43] active:scale-[0.98] sm:py-2.5 sm:text-xl"
                   >
                     <RotateCcw className="h-4 w-4" />
                     <span>Restart Mission</span>
@@ -1373,7 +1510,7 @@ export default function App() {
           {missionsOpen && (
             <MissionListModal
               missions={hud.mission.missionList}
-              coins={hud.mission.coins}
+              coins={hud.economy.coins}
               completedCount={hud.mission.completedCount}
               totalCount={hud.mission.totalCount}
               activeMissionId={hud.mission.phase === 'active' ? hud.mission.activeId : null}
@@ -1383,6 +1520,44 @@ export default function App() {
               }}
               onResetProgress={handleResetProgress}
               onClose={() => setMissionsOpen(false)}
+            />
+          )}
+
+          {/* Garage, Vehicle Shop & Character Outfit Shop Modal */}
+          {shopOpen && (
+            <GarageShopModal
+              initialTab={shopTab}
+              economy={hud.economy}
+              onBuyVehicle={(id) => engineRef.current?.buyVehicle(id) ?? { ok: false, code: 'not_found', message: 'Game not ready.' }}
+              onSelectSpawnVehicle={(id) =>
+                engineRef.current?.selectAndSpawnVehicle(id) ?? {
+                  ok: false,
+                  code: 'not_found',
+                  message: 'Game not ready.',
+                }
+              }
+              onRepairVehicle={(id) =>
+                engineRef.current?.repairVehicle(id) ?? {
+                  ok: false,
+                  code: 'not_found',
+                  message: 'Game not ready.',
+                }
+              }
+              onBuyOutfit={(id) =>
+                engineRef.current?.buyOutfit(id) ?? {
+                  ok: false,
+                  code: 'not_found',
+                  message: 'Game not ready.',
+                }
+              }
+              onSelectOutfit={(id) =>
+                engineRef.current?.selectOutfit(id) ?? {
+                  ok: false,
+                  code: 'not_found',
+                  message: 'Game not ready.',
+                }
+              }
+              onClose={() => setShopOpen(false)}
             />
           )}
         </div>

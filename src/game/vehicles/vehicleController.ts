@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { ColliderBox } from '../types';
+import type { ColliderBox, VehicleAppearanceSpec } from '../types';
 import { PLAYABLE_HALF_SIZE } from '../worldBuilder';
 import {
   buildCarModel,
@@ -93,6 +93,7 @@ export class VehicleController {
   private wheelSpinAngle = 0;
   private bodyRoll = 0;
   private bodyPitch = 0;
+  private healthFactor = 1;
 
   constructor(
     config: VehicleConfig,
@@ -142,6 +143,22 @@ export class VehicleController {
     this.bodyRoll = 0;
     this.bodyPitch = 0;
     this.syncTransform();
+  }
+
+  public applyAppearanceSpec(spec: VehicleAppearanceSpec): void {
+    this.config.id = spec.id;
+    this.config.name = spec.name;
+    this.config.maxForwardSpeed = spec.maxForwardSpeed;
+    this.config.maxReverseSpeed = spec.maxReverseSpeed;
+    this.config.accelRate = spec.accelRate;
+    this.config.turnRate = spec.turnRate;
+    this.rig.applyPaint(spec.paintHex, spec.accentHex);
+  }
+
+  public setHealthPercent(percent: number): void {
+    const clamped = Math.max(0, Math.min(100, percent));
+    // Gentle handling penalty only when worn down below 60% so the player is never stranded.
+    this.healthFactor = clamped >= 60 ? 1 : 0.72 + (clamped / 60) * 0.28;
   }
 
   public isPlayerWithinEnterRange(px: number, pz: number): boolean {
@@ -224,9 +241,10 @@ export class VehicleController {
         this.forwardSpeed += this.config.brakeRate * throttle * dt;
         isBrakingLight = true;
       } else {
+        const effMaxFwd = this.config.maxForwardSpeed * this.healthFactor;
         this.forwardSpeed = Math.min(
-          this.config.maxForwardSpeed,
-          this.forwardSpeed + this.config.accelRate * throttle * dt,
+          effMaxFwd,
+          this.forwardSpeed + this.config.accelRate * this.healthFactor * throttle * dt,
         );
       }
     } else if (brake > 0.01) {

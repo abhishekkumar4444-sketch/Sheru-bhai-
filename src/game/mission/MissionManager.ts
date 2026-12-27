@@ -21,6 +21,7 @@ import {
   type MissionRuntimeContext,
 } from './Mission';
 import { PoliceChaseMissionAdapter } from './policeChaseAdapter';
+import type { PoliceTextureBundle } from './policeModels';
 import { MISSION_UNLOCK_LABELS, ProgressManager } from './ProgressManager';
 
 const COMPLETED_BEACON_HEX = 0x34d399;
@@ -51,10 +52,10 @@ export class MissionManager {
   private lastReward: MissionRewardSummary | null = null;
   private elapsed = 0;
 
-  constructor(contactShadowTex: THREE.Texture) {
+  constructor(textures: THREE.Texture | PoliceTextureBundle) {
     this.root.name = 'mission_manager_root';
 
-    this.policeAdapter = new PoliceChaseMissionAdapter(contactShadowTex);
+    this.policeAdapter = new PoliceChaseMissionAdapter(textures);
     const delivery = new CityDeliveryMission();
     const carDriving = new CheckpointMission(CAR_DRIVING_SPEC);
     const coinHunt = new CoinCollectionMission();

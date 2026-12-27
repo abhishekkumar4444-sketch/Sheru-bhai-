@@ -9,6 +9,7 @@ export interface VehicleVisualRig {
   steerPivots: THREE.Object3D[];
   brakeLightMats: THREE.MeshStandardMaterial[];
   riderSeatLocalPos?: THREE.Vector3;
+  applyPaint: (paintHex: number, accentHex: number) => void;
   dispose: () => void;
 }
 
@@ -35,12 +36,14 @@ export function buildCarModel(contactShadowTexture: THREE.Texture): VehicleVisua
     return m;
   };
 
-  // Materials calibrated for outdoor daylight & RoomEnvironment reflections
+  // Materials calibrated for outdoor daylight & RoomEnvironment clearcoat reflections
   const paintMat = trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       color: 0xb82924,
       roughness: 0.24,
       metalness: 0.65,
+      clearcoat: 0.78,
+      clearcoatRoughness: 0.16,
     }),
   );
   const trimMat = trackMat(
@@ -51,10 +54,12 @@ export function buildCarModel(contactShadowTexture: THREE.Texture): VehicleVisua
     }),
   );
   const glassMat = trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       color: 0x16222e,
-      roughness: 0.1,
+      roughness: 0.08,
       metalness: 0.85,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.06,
     }),
   );
   const chromeMat = trackMat(
@@ -228,6 +233,10 @@ export function buildCarModel(contactShadowTexture: THREE.Texture): VehicleVisua
     wheels,
     steerPivots,
     brakeLightMats: [brakeLightMat],
+    applyPaint: (paintHex: number, accentHex: number) => {
+      paintMat.color.setHex(paintHex);
+      trimMat.color.setHex(accentHex);
+    },
     dispose: () => {
       geos.forEach((g) => g.dispose());
       mats.forEach((m) => m.dispose());
@@ -258,10 +267,12 @@ export function buildMotorcycleModel(contactShadowTexture: THREE.Texture): Vehic
   };
 
   const tankMat = trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       color: 0xe27229,
       roughness: 0.24,
       metalness: 0.62,
+      clearcoat: 0.78,
+      clearcoatRoughness: 0.16,
     }),
   );
   const frameMat = trackMat(
@@ -443,6 +454,10 @@ export function buildMotorcycleModel(contactShadowTexture: THREE.Texture): Vehic
     steerPivots: [frontSteerPivot],
     brakeLightMats: [brakeLightMat],
     riderSeatLocalPos: new THREE.Vector3(0, 0.02, -0.22),
+    applyPaint: (paintHex: number, accentHex: number) => {
+      tankMat.color.setHex(paintHex);
+      frameMat.color.setHex(accentHex);
+    },
     dispose: () => {
       geos.forEach((g) => g.dispose());
       mats.forEach((m) => m.dispose());

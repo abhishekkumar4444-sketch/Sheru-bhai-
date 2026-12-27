@@ -11,6 +11,7 @@ import {
   buildPoliceOfficerRig,
   type PoliceCruiserRig,
   type PoliceOfficerRig,
+  type PoliceTextureBundle,
 } from './policeModels';
 
 export const MISSION_START_POS = { x: -2.0, z: -15.5 };
@@ -66,6 +67,7 @@ export class PoliceChaseMission {
   private backupSpawned = false;
   private midEventShown = false;
   private finalTenShown = false;
+  private closeCallShown = false;
   private nearStart = false;
   private eventBanner: MissionEventBanner | null = null;
   private eventTimer = 0;
@@ -75,7 +77,7 @@ export class PoliceChaseMission {
   private readonly markerGeos: THREE.BufferGeometry[] = [];
   private readonly markerMats: THREE.Material[] = [];
 
-  constructor(contactShadowTex: THREE.Texture) {
+  constructor(textures: THREE.Texture | PoliceTextureBundle) {
     this.root.name = 'police_chase_mission';
 
     // --- Designated Mission Start Beacon at Sheru Chowk North ---
@@ -119,8 +121,8 @@ export class PoliceChaseMission {
     this.markerMats.push(ringMat, diamondMat, innerMat);
     this.root.add(this.markerGroup);
 
-    // --- Stylized Cartoon Police Officer NPC (parked beside marker while idle) ---
-    const officerRig = buildPoliceOfficerRig(contactShadowTex);
+    // --- Sculpted Indian-Inspired Police Officer NPC (parked beside marker while idle) ---
+    const officerRig = buildPoliceOfficerRig(textures);
     this.officer = {
       rig: officerRig,
       x: MISSION_START_POS.x + 2.8,
@@ -134,14 +136,14 @@ export class PoliceChaseMission {
     officerRig.root.rotation.y = this.officer.yaw;
     this.root.add(officerRig.root);
 
-    // --- Two Stylized Arcade Patrol Cruisers ---
+    // --- Two Upgraded Patrol SUV Cruisers ---
     const cruiserConfigs = [
       { x: 3.4, z: -28.0, yaw: 0, maxSpeed: 13.8, startActive: false },
       { x: 46.0, z: 3.0, yaw: -Math.PI / 2, maxSpeed: 14.8, startActive: false },
     ];
 
     cruiserConfigs.forEach((cfg) => {
-      const rig = buildPoliceCruiserModel(contactShadowTex);
+      const rig = buildPoliceCruiserModel(textures);
       rig.root.position.set(cfg.x, 0, cfg.z);
       rig.root.rotation.y = cfg.yaw;
       rig.root.visible = cfg.startActive;
@@ -192,6 +194,7 @@ export class PoliceChaseMission {
     this.backupSpawned = false;
     this.midEventShown = false;
     this.finalTenShown = false;
+    this.closeCallShown = false;
     this.markerGroup.visible = false;
 
     // Position first patrol cruiser nearby on the North boulevard cleanly behind player
@@ -226,6 +229,7 @@ export class PoliceChaseMission {
     this.backupSpawned = false;
     this.midEventShown = false;
     this.finalTenShown = false;
+    this.closeCallShown = false;
     this.eventBanner = null;
     this.eventTimer = 0;
     this.markerGroup.visible = true;
@@ -238,9 +242,16 @@ export class PoliceChaseMission {
     this.officer.walkPhase = 0;
     this.officer.rig.leftLeg.rotation.x = 0;
     this.officer.rig.rightLeg.rotation.x = 0;
+    this.officer.rig.leftShin.rotation.x = 0;
+    this.officer.rig.rightShin.rotation.x = 0;
     this.officer.rig.leftArm.rotation.x = 0;
     this.officer.rig.rightArm.rotation.x = 0;
+    this.officer.rig.leftForearm.rotation.x = -0.15;
+    this.officer.rig.rightForearm.rotation.x = -0.15;
+    this.officer.rig.chest.rotation.y = 0;
+    this.officer.rig.head.rotation.y = 0;
     this.officer.rig.bodyGroup.position.y = 0;
+    this.officer.rig.bodyGroup.rotation.x = 0;
     this.officer.rig.root.position.set(this.officer.x, 0, this.officer.z);
     this.officer.rig.root.rotation.y = this.officer.yaw;
 
@@ -331,17 +342,47 @@ export class PoliceChaseMission {
       );
       this.nearStart = distToStart <= MISSION_START_RADIUS;
 
-      // Officer waves playfully toward Sheru when approaching
+      // Officer breathes naturally, glances at Sheru, and waves playfully near start
       const targetYaw = Math.atan2(playerX - this.officer.x, playerZ - this.officer.z);
       let dYaw = targetYaw - this.officer.yaw;
       while (dYaw > Math.PI) dYaw -= Math.PI * 2;
       while (dYaw < -Math.PI) dYaw += Math.PI * 2;
       this.officer.yaw += dYaw * Math.min(1, 5 * dt);
       this.officer.rig.root.rotation.y = this.officer.yaw;
-      this.officer.rig.rightArm.rotation.x = this.nearStart
-        ? -2.3 + Math.sin(this.elapsed * 8.0) * 0.35
-        : -0.15;
-      this.officer.rig.bodyGroup.position.y = Math.sin(this.elapsed * 2.6) * 0.02;
+
+      const breathe = Math.sin(this.elapsed * 2.0);
+      this.officer.rig.bodyGroup.position.y = breathe * 0.01;
+      this.officer.rig.bodyGroup.rotation.x = THREE.MathUtils.damp(
+        this.officer.rig.bodyGroup.rotation.x,
+        0,
+        8,
+        dt,
+      );
+      this.officer.rig.head.rotation.y = Math.sin(this.elapsed * 0.8) * 0.08;
+      this.officer.rig.leftArm.rotation.x = THREE.MathUtils.damp(
+        this.officer.rig.leftArm.rotation.x,
+        breathe * 0.03,
+        8,
+        dt,
+      );
+      this.officer.rig.leftForearm.rotation.x = THREE.MathUtils.damp(
+        this.officer.rig.leftForearm.rotation.x,
+        -0.22,
+        8,
+        dt,
+      );
+      this.officer.rig.rightArm.rotation.x = THREE.MathUtils.damp(
+        this.officer.rig.rightArm.rotation.x,
+        this.nearStart ? -2.2 + Math.sin(this.elapsed * 7.2) * 0.28 : -0.1,
+        10,
+        dt,
+      );
+      this.officer.rig.rightForearm.rotation.x = THREE.MathUtils.damp(
+        this.officer.rig.rightForearm.rotation.x,
+        this.nearStart ? -0.45 : -0.2,
+        10,
+        dt,
+      );
       return;
     }
 
@@ -434,13 +475,72 @@ export class PoliceChaseMission {
       off.yaw += dYaw * Math.min(1, 9 * dt);
 
       off.y = THREE.MathUtils.damp(off.y, Math.max(0, groundHeightAt(off.x, off.z)), 14, dt);
-      off.walkPhase += dt * (moveSpeed > 0 ? 11.5 : 3);
-      const swing = moveSpeed > 0 ? Math.sin(off.walkPhase) * 0.7 : 0;
-      off.rig.leftLeg.rotation.x = swing;
-      off.rig.rightLeg.rotation.x = -swing;
-      off.rig.leftArm.rotation.x = -swing * 0.85;
-      off.rig.rightArm.rotation.x = moveSpeed > 0 ? swing * 0.85 : -1.8;
-      off.rig.bodyGroup.position.y = Math.abs(Math.sin(off.walkPhase)) * (moveSpeed > 0 ? 0.08 : 0.02);
+      const isChasing = moveSpeed > 0;
+      off.walkPhase += dt * (isChasing ? 11.4 : 2.6);
+      const s = Math.sin(off.walkPhase);
+      const c = Math.cos(off.walkPhase);
+
+      off.rig.bodyGroup.rotation.x = THREE.MathUtils.damp(
+        off.rig.bodyGroup.rotation.x,
+        isChasing ? 0.14 : 0,
+        10,
+        dt,
+      );
+      off.rig.chest.rotation.y = THREE.MathUtils.damp(
+        off.rig.chest.rotation.y,
+        isChasing ? -s * 0.14 : 0,
+        10,
+        dt,
+      );
+      off.rig.leftLeg.rotation.x = THREE.MathUtils.damp(
+        off.rig.leftLeg.rotation.x,
+        isChasing ? s * 0.72 : 0,
+        12,
+        dt,
+      );
+      off.rig.rightLeg.rotation.x = THREE.MathUtils.damp(
+        off.rig.rightLeg.rotation.x,
+        isChasing ? -s * 0.72 : 0,
+        12,
+        dt,
+      );
+      off.rig.leftShin.rotation.x = THREE.MathUtils.damp(
+        off.rig.leftShin.rotation.x,
+        isChasing ? Math.max(0, -c) * 0.78 + 0.12 : 0.04,
+        12,
+        dt,
+      );
+      off.rig.rightShin.rotation.x = THREE.MathUtils.damp(
+        off.rig.rightShin.rotation.x,
+        isChasing ? Math.max(0, c) * 0.78 + 0.12 : 0.04,
+        12,
+        dt,
+      );
+      off.rig.leftArm.rotation.x = THREE.MathUtils.damp(
+        off.rig.leftArm.rotation.x,
+        isChasing ? -s * 0.68 : -0.1,
+        12,
+        dt,
+      );
+      off.rig.rightArm.rotation.x = THREE.MathUtils.damp(
+        off.rig.rightArm.rotation.x,
+        isChasing ? s * 0.68 : -1.75,
+        12,
+        dt,
+      );
+      off.rig.leftForearm.rotation.x = THREE.MathUtils.damp(
+        off.rig.leftForearm.rotation.x,
+        isChasing ? -0.92 : -0.2,
+        12,
+        dt,
+      );
+      off.rig.rightForearm.rotation.x = THREE.MathUtils.damp(
+        off.rig.rightForearm.rotation.x,
+        isChasing ? -0.92 : -0.35,
+        12,
+        dt,
+      );
+      off.rig.bodyGroup.position.y = Math.abs(c) * (isChasing ? 0.065 : 0.012);
 
       off.rig.root.position.set(off.x, off.y, off.z);
       off.rig.root.rotation.y = off.yaw;
@@ -521,6 +621,14 @@ export class PoliceChaseMission {
     // 3. Fair catch progress meter (prevents instant single-frame brush-by fails)
     if (this.elapsedInMission >= GRACE_PERIOD_SECONDS && anyThreatClose) {
       this.caughtProgress += dt;
+      if (!this.closeCallShown && this.caughtProgress >= 0.25 && this.caughtProgress < CATCH_FILL_SECONDS) {
+        this.closeCallShown = true;
+        this.showEvent(
+          'इंस्पेक्टर धमाल',
+          'ओह हो! बस हाथ लग गया था — रफ़्तार बढ़ाओ शेरू भाई!',
+          2.6,
+        );
+      }
       if (this.caughtProgress >= CATCH_FILL_SECONDS) {
         this.phase = 'failed';
         this.showEvent(

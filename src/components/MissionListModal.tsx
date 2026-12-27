@@ -28,12 +28,12 @@ export function MissionListModal({
   const [confirmReset, setConfirmReset] = useState(false);
 
   return (
-    <div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-[#0a1017]/82 px-3 py-5 sm:px-6">
-      <div className="flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-amber-200/35 bg-[#0d141c]/96 text-white shadow-2xl">
+    <div className="safe-area-hud pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-[#0a1017]/84">
+      <div className="flex max-h-[94dvh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-amber-200/35 bg-[#0d141c]/96 text-white shadow-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/12 px-4 py-3.5 sm:px-5">
+        <div className="flex shrink-0 items-center justify-between border-b border-white/12 px-3.5 py-2.5 sm:px-5 sm:py-3.5">
           <div>
-            <h2 className="font-display text-2xl font-extrabold leading-none tracking-wide text-amber-300 sm:text-3xl">
+            <h2 className="font-display text-xl font-extrabold leading-none tracking-wide text-amber-300 sm:text-3xl">
               Missions
             </h2>
             <p className="mt-1 text-[11px] font-medium text-white/70">

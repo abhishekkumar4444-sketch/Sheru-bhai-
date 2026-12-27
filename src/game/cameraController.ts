@@ -5,13 +5,13 @@ export const MIN_CAMERA_ZOOM = 3.2;
 export const MAX_CAMERA_ZOOM = 12.5;
 const BASE_FOV = 58;
 const SPRINT_FOV = 64.5;
-const FOCUS_HEIGHT_OFFSET = 1.92;
+const FOCUS_HEIGHT_OFFSET = 1.62;
 const WALL_PADDING = 0.42;
 
 const VIEW_MODE_DISTANCES: Record<CameraViewMode, number> = {
-  near: 4.4,
-  mid: 6.4,
-  far: 9.2,
+  near: 4.1,
+  mid: 5.9,
+  far: 8.8,
 };
 
 /**
@@ -99,13 +99,13 @@ export class ThirdPersonCameraController {
   ): void {
     this.menuOrbitAngle += dt * 0.24;
     const swingYaw = Math.sin(this.menuOrbitAngle) * 0.58;
-    const heroDist = 4.9;
+    const heroDist = 4.25;
     this._desiredPos.set(
       px + Math.sin(swingYaw) * heroDist,
-      py + 2.15 + Math.sin(this.menuOrbitAngle * 0.7) * 0.14,
+      py + 1.88 + Math.sin(this.menuOrbitAngle * 0.7) * 0.12,
       pz - Math.cos(swingYaw) * heroDist,
     );
-    this._lookTarget.set(px, py + 1.25, pz);
+    this._lookTarget.set(px, py + 1.18, pz);
     this._camPos.lerp(this._desiredPos, 1 - Math.exp(-4.5 * dt));
     camera.position.copy(this._camPos);
     camera.lookAt(this._lookTarget);

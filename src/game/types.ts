@@ -250,7 +250,85 @@ export interface HudSnapshot {
   minimapTraffic: MinimapTrafficCar[];
   // Part 7 Fictional Police Chase Mission state
   mission: MissionHudState;
+  // Part 9 Garage, Shop & In-Game Money fields
+  economy: EconomyHudState;
+  nearbyLocation: ShopLocationKind | null;
+  minimapCoins: MinimapCoin[];
+  activeVehicleHealth: number | null;
   notice: string | null;
+}
+
+export type ShopTab = 'garage' | 'vehicles' | 'outfits';
+
+export type ShopLocationKind = 'garage' | 'shop';
+
+export interface MinimapCoin {
+  x: number;
+  z: number;
+}
+
+export interface VehicleAppearanceSpec {
+  id: string;
+  name: string;
+  kind: 'car' | 'bike';
+  paintHex: number;
+  accentHex: number;
+  maxForwardSpeed: number;
+  maxReverseSpeed: number;
+  accelRate: number;
+  turnRate: number;
+}
+
+export interface VehicleCatalogItem extends VehicleAppearanceSpec {
+  price: number;
+  tagline: string;
+  swatchHex: string;
+  accentSwatchHex: string;
+  topSpeedRating: number; // 1..5
+  handlingRating: number; // 1..5
+  defaultOwned?: boolean;
+}
+
+export interface OutfitPalette {
+  shirtHex: number;
+  trimHex: number;
+  pantsHex: number;
+  beltHex: number;
+  goldHex: number;
+  shoeHex: number;
+  soleHex: number;
+  glassesHex: number;
+}
+
+export interface OutfitCatalogItem {
+  id: string;
+  name: string;
+  tagline: string;
+  price: number;
+  previewShirt: string;
+  previewTrim: string;
+  previewPants: string;
+  previewAccent: string;
+  palette: OutfitPalette;
+  defaultOwned?: boolean;
+}
+
+export interface ShopTransactionResult {
+  ok: boolean;
+  code: 'purchased' | 'already_owned' | 'insufficient_funds' | 'not_found' | 'already_repaired' | 'repaired' | 'selected';
+  message: string;
+}
+
+export interface EconomyHudState {
+  coins: number;
+  ownedVehicleIds: string[];
+  selectedCarId: string;
+  selectedBikeId: string;
+  vehicleHealth: Record<string, number>;
+  ownedOutfitIds: string[];
+  selectedOutfitId: string;
+  collectedCoinsCount: number;
+  totalRoamCoins: number;
 }
 
 /**
