@@ -256,6 +256,48 @@ export interface HudSnapshot {
   minimapCoins: MinimapCoin[];
   activeVehicleHealth: number | null;
   notice: string | null;
+  // Part 11 Interactive House & Shop Interiors + Inventory
+  interior: InteriorHudState;
+  inventory: InventoryHudState;
+}
+
+export type InteriorKind = 'house' | 'shop';
+
+export type InteriorBuildingId = 'safehouse' | 'colony_home' | 'super_bazaar' | 'general_store';
+
+export type InteriorInteractKind =
+  | 'exit'
+  | 'bed'
+  | 'tv'
+  | 'fridge'
+  | 'wardrobe'
+  | 'sofa'
+  | 'table'
+  | 'shop_counter';
+
+export interface InteriorPromptHud {
+  label: string;
+  sublabel?: string;
+  kind: 'enter' | InteriorInteractKind;
+  buildingId?: InteriorBuildingId;
+  interiorKind?: InteriorKind;
+}
+
+export interface InteriorHudState {
+  isInside: boolean;
+  buildingId: InteriorBuildingId | null;
+  buildingName: string | null;
+  kind: InteriorKind | null;
+  tvOn: boolean;
+  fridgeOpen: boolean;
+  prompt: InteriorPromptHud | null;
+}
+
+export interface InventoryHudState {
+  items: Record<string, number>;
+  totalCount: number;
+  totalPurchased: number;
+  totalSold: number;
 }
 
 export type ShopTab = 'garage' | 'vehicles' | 'outfits';
@@ -315,7 +357,15 @@ export interface OutfitCatalogItem {
 
 export interface ShopTransactionResult {
   ok: boolean;
-  code: 'purchased' | 'already_owned' | 'insufficient_funds' | 'not_found' | 'already_repaired' | 'repaired' | 'selected';
+  code:
+    | 'purchased'
+    | 'sold'
+    | 'already_owned'
+    | 'insufficient_funds'
+    | 'not_found'
+    | 'already_repaired'
+    | 'repaired'
+    | 'selected';
   message: string;
 }
 

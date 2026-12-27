@@ -11,9 +11,11 @@ import {
 } from './economy/catalog';
 import { CoinCollectibleManager } from './economy/CoinCollectibleManager';
 import { GarageManager } from './economy/GarageManager';
+import { InventoryManager } from './economy/InventoryManager';
 import { MoneyManager } from './economy/MoneyManager';
 import { ShopManager } from './economy/ShopManager';
 import { InputManager } from './inputManager';
+import { InteriorManager } from './interior/InteriorManager';
 import { MissionManager, type MissionPhaseCallbackPayload } from './mission/MissionManager';
 import { createBeaconMarker, type BeaconHandle, type MissionRuntimeContext } from './mission/Mission';
 import { NpcManager } from './npc/npcManager';
@@ -157,9 +159,13 @@ export class SheruGameEngine {
   private readonly money: MoneyManager;
   private readonly shop: ShopManager;
   private readonly garage: GarageManager;
+  private readonly inventory: InventoryManager;
+  private readonly interiors: InteriorManager;
   private readonly roamCoins: CoinCollectibleManager;
   private readonly garageBeacon: BeaconHandle;
   private readonly shopBeacon: BeaconHandle;
+  private exteriorZoomBackup = 5.9;
+  private exteriorPlayerPosBackup = new THREE.Vector3();
   private readonly vehicles: VehicleController[] = [];
   private readonly cameraController = new ThirdPersonCameraController();
   private readonly input = new InputManager();
@@ -349,6 +355,11 @@ export class SheruGameEngine {
     this.money = new MoneyManager();
     this.shop = new ShopManager(this.money);
     this.garage = new GarageManager(this.money, this.shop);
+    this.inventory = new InventoryManager(this.money);
+
+    this.interiors = new InteriorManager();
+    this.scene.add(this.interiors.exteriorDoorsRoot);
+    this.scene.add(this.interiors.interiorStageRoot);
 
     this.mission = new MissionManager({
       contactShadow: this.textures.contactShadow,
@@ -382,12 +393,15 @@ export class SheruGameEngine {
     );
     this.scene.add(this.shopBeacon.group);
 
-    this.player = new PlayerController({
-      contactShadow: this.textures.contactShadow,
-      shirtFabric: this.textures.shirtFabric,
-      pantsFabric: this.textures.pantsFabric,
-      humanFace: this.textures.humanFace,
-    });
+    this.player = new PlayerController(
+      {
+        contactShadow: this.textures.contactShadow,
+        shirtFabric: this.textures.shirtFabric,
+        pantsFabric: this.textures.pantsFabric,
+        humanFace: this.textures.humanFace,
+      },
+      { maxAnisotropy: maxAniso },
+    );
     const savedOutfit = findOutfitCatalogItem(this.shop.getSelectedOutfitId());
     if (savedOutfit) {
       this.player.applyOutfit(savedOutfit.palette);
@@ -877,6 +891,7 @@ export class SheruGameEngine {
     this.money.reset();
     this.shop.reset();
     this.garage.reset();
+    this.inventory.reset();
     this.roamCoins.resetAll();
     const defOutfit = findOutfitCatalogItem(this.shop.getSelectedOutfitId());
     if (defOutfit) this.player.applyOutfit(defOutfit.palette);
@@ -886,6 +901,126 @@ export class SheruGameEngine {
       v.setHealthPercent(100);
     });
     this.publishHud(false, false);
+  }
+
+  // --- Part 11 Interactive Interiors & Grocery Buy/Sell API ---
+  public buyShopItem(itemId: string, quantity: number): ShopTransactionResult {
+    this.audio.unlock();
+    const res = this.inventory.buyItem(itemId, quantity);
+    if (res.ok) {
+      this.audio.playPurchase();
+      this.showNotice(res.message);
+    }
+    this.publishHud(false, false);
+    return res;
+  }
+
+  public sellShopItem(itemId: string, quantity: number): ShopTransactionResult {
+    this.audio.unlock();
+    const res = this.inventory.sellItem(itemId, quantity);
+    if (res.ok) {
+      this.audio.playCoinPickup();
+      this.showNotice(res.message);
+    }
+    this.publishHud(false, false);
+    return res;
+  }
+
+  private setExteriorSceneVisible(visible: boolean): void {
+    this.city.root.visible = visible;
+    this.npcs.root.visible = visible;
+    this.trafficLights.root.visible = visible;
+    this.traffic.root.visible = visible;
+    this.mission.root.visible = visible;
+    this.roamCoins.root.visible = visible;
+    this.garageBeacon.group.visible = visible;
+    this.shopBeacon.group.visible = visible;
+    this.vehicles.forEach((v) => {
+      v.group.visible = visible;
+    });
+    if (!visible) {
+      this.skyColor.setHex(0x13171d);
+      this.fog.color.setHex(0x13171d);
+      this.fog.density = 0.01;
+    }
+  }
+
+  public interactInterior():
+    | { action: 'open_grocery_shop'; shopName: string }
+    | { action: 'open_wardrobe' }
+    | null {
+    const prompt = this.interiors.getPrompt();
+    if (!prompt) return null;
+    this.audio.unlock();
+
+    if (prompt.kind === 'enter' && prompt.buildingId) {
+      if (this.activeVehicle || this.mission.getPhase() === 'active') return null;
+      this.npcs.closeDialogue();
+      this.exteriorZoomBackup = this.cameraController.getTargetDistance();
+      this.exteriorPlayerPosBackup.copy(this.player.position);
+
+      const entered = this.interiors.enterBuilding(prompt.buildingId);
+      if (!entered) return null;
+
+      this.setExteriorSceneVisible(false);
+      this.audio.playDoorOpen();
+      this.player.setPositionImmediate(entered.spawnPos.x, 0, entered.spawnPos.z, entered.spawnPos.yaw);
+      this.cameraController.setZoomDistance(3.9);
+      this.cameraController.snapBehindPlayer(
+        entered.spawnPos.x,
+        0,
+        entered.spawnPos.z,
+        entered.spawnPos.yaw,
+        this.camera,
+      );
+      this.showNotice(`Entered ${entered.spec.name}`);
+      this.publishHud(false, false);
+      return null;
+    }
+
+    const result = this.interiors.triggerInteriorProp(prompt);
+    if (!result) return null;
+
+    if (result.action === 'exit') {
+      this.setExteriorSceneVisible(true);
+      this.audio.playDoorOpen();
+      const y = Math.max(0, this.city.groundHeightAt(result.returnPos.x, result.returnPos.z));
+      this.player.setPositionImmediate(
+        result.returnPos.x,
+        y,
+        result.returnPos.z,
+        result.returnPos.yaw,
+      );
+      this.cameraController.setZoomDistance(this.exteriorZoomBackup);
+      this.cameraController.snapBehindPlayer(
+        result.returnPos.x,
+        y,
+        result.returnPos.z,
+        result.returnPos.yaw,
+        this.camera,
+      );
+      this.showNotice(`Exited ${result.returnPos.name}`);
+      this.publishHud(false, false);
+      return null;
+    }
+
+    if (result.action === 'open_grocery_shop') {
+      return { action: 'open_grocery_shop', shopName: result.shopName };
+    }
+    if (result.action === 'open_wardrobe') {
+      return { action: 'open_wardrobe' };
+    }
+    if (result.action === 'message') {
+      if (result.sound === 'rest') this.audio.playRestChime();
+      else this.audio.playSwitchClick();
+      this.showNotice(result.message);
+      this.publishHud(false, false);
+    }
+    return null;
+  }
+
+  public isInsideInterior(): boolean {
+    return this.interiors.isInside();
   }
 
   private resolveNearbyShopLocation(x: number, z: number): ShopLocationKind | null {
@@ -901,6 +1036,11 @@ export class SheruGameEngine {
   }
 
   public resetPlayer(): void {
+    if (this.interiors.isInside()) {
+      this.interiors.exitBuilding();
+      this.setExteriorSceneVisible(true);
+      this.cameraController.setZoomDistance(this.exteriorZoomBackup);
+    }
     this.clearActiveVehicleForMissionTransition();
     this.player.reset();
     this.vehicles.forEach((v) => v.reset());
@@ -1115,10 +1255,19 @@ export class SheruGameEngine {
         collectedCoinsCount: this.roamCoins.getCollectedCount(),
         totalRoamCoins: this.roamCoins.getTotalCount(),
       },
-      nearbyLocation: this.mission.getPhase() === 'idle' ? this.nearbyLocation : null,
+      nearbyLocation:
+        this.interiors.isInside() || this.mission.getPhase() !== 'idle'
+          ? null
+          : this.nearbyLocation,
       minimapCoins: this.roamCoins.getMinimapCoins(),
       activeVehicleHealth: isDriving ? this.garage.getHealth(this.activeVehicle!.config.id) : null,
       notice: this.noticeText,
+      interior: this.interiors.getHudState(),
+      inventory: {
+        items: this.inventory.getItemsSnapshot(),
+        totalCount: this.inventory.getTotalItemCount(),
+        ...this.inventory.getStats(),
+      },
     });
   }
 
@@ -1241,12 +1390,15 @@ export class SheruGameEngine {
     }
     if (this.bumpCooldown > 0) this.bumpCooldown -= dt;
 
-    this.updateEnvironmentLighting(dt);
-    this.trafficLights.update(dt);
+    // Update exterior atmosphere only while outdoors (cozy constant dark backdrop indoors)
+    if (!this.interiors.isInside()) {
+      this.updateEnvironmentLighting(dt);
+      this.trafficLights.update(dt);
+    }
 
-    // Animate Garage & Shop 3D beacons subtly
+    // Animate Garage & Shop 3D beacons subtly when outdoors
     this.beaconElapsed += dt;
-    const hideShopBeacons = this.mission.getPhase() === 'active';
+    const hideShopBeacons = this.interiors.isInside() || this.mission.getPhase() === 'active';
     this.garageBeacon.group.visible = !hideShopBeacons;
     this.shopBeacon.group.visible = !hideShopBeacons;
     if (!hideShopBeacons) {
@@ -1460,6 +1612,42 @@ export class SheruGameEngine {
           );
           this.sunLight.target.position.set(veh.position.x, 0, veh.position.z);
           this.city.updateSectionVisibility(veh.position.x, veh.position.z, this.quality);
+        } else if (this.interiors.isInside()) {
+          // --- INDOOR MODE (exterior hidden & paused for optimal Android performance) ---
+          const indoorColliders = this.interiors.getActiveColliders();
+          const res = this.player.update(
+            dt,
+            inputState,
+            this.cameraController.yaw,
+            indoorColliders,
+            () => 0,
+          );
+          this.interiors.update(dt, this.player.position.x, this.player.position.z, false, false);
+          this.nearbyVehicle = null;
+          this.nearbyLocation = null;
+          isMoving = res.isMoving;
+          isRunning = res.isRunning;
+
+          if (res.stepEvent) this.audio.playFootstep(res.isRunning);
+          if (res.jumpedEvent) this.audio.playJump();
+          if (res.landedEvent) this.audio.playLand();
+
+          this.cameraController.updateFollow(
+            dt,
+            this.player.position.x,
+            this.player.position.y,
+            this.player.position.z,
+            res.isGrounded,
+            res.isRunning,
+            inputState.lookDeltaX,
+            inputState.lookDeltaY,
+            inputState.zoomDelta,
+            indoorColliders,
+            this.camera,
+          );
+
+          this.sunLight.position.set(this.player.position.x + 2, 5.5, this.player.position.z + 2);
+          this.sunLight.target.position.set(this.player.position.x, 0, this.player.position.z);
         } else {
           // --- ON-FOOT MODE ---
           const res = this.player.update(
@@ -1523,6 +1711,13 @@ export class SheruGameEngine {
                   : `+${value} coins! All city coins collected!`,
               );
             },
+          );
+          this.interiors.update(
+            dt,
+            this.player.position.x,
+            this.player.position.z,
+            false,
+            this.mission.getPhase() === 'active',
           );
           this.nearbyLocation = this.resolveNearbyShopLocation(
             this.player.position.x,
@@ -1613,6 +1808,7 @@ export class SheruGameEngine {
     this.roamCoins.dispose();
     this.garageBeacon.dispose();
     this.shopBeacon.dispose();
+    this.interiors.dispose();
     this.player.dispose();
     this.city.dispose();
     this.textures.dispose();

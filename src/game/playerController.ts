@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { CharacterAnimator, type CharacterAnimState } from './character/animator';
 import {
+  tryLoadGltfSheruCharacter,
+  type GltfSheruCharacter,
+} from './character/gltfSheruLoader';
+import {
   buildSheruCharacterRig,
   type CharacterTextureBundle,
   type SheruCharacterRig,
@@ -41,13 +45,17 @@ export interface PlayerUpdateResult {
  * ground safety, and multi-pass sliding collision detection against buildings & obstacles.
  */
 export class PlayerController {
-  public readonly group: THREE.Group;
+  public readonly group = new THREE.Group();
   public readonly position = new THREE.Vector3(0, 0, 14);
   public yaw = Math.PI; // Facing North toward Sheru Chowk
   public speed = 0;
 
-  private readonly rig: SheruCharacterRig;
+  private readonly contactShadow: THREE.Mesh;
+  private proceduralRig: SheruCharacterRig | null;
+  private gltfCharacter: GltfSheruCharacter | null = null;
   private readonly animator = new CharacterAnimator();
+  private activeOutfit: OutfitPalette | null = null;
+  private disposed = false;
 
   private velX = 0;
   private velZ = 0;
@@ -56,11 +64,51 @@ export class PlayerController {
   private coyoteTimer = 0;
   private jumpBufferTimer = 0;
 
-  constructor(textures: THREE.Texture | CharacterTextureBundle) {
-    this.rig = buildSheruCharacterRig(textures);
-    this.group = this.rig.root;
+  constructor(
+    textures: THREE.Texture | CharacterTextureBundle,
+    options?: { maxAnisotropy?: number },
+  ) {
+    this.group.name = 'sheru_player_root';
+
+    const procedural = buildSheruCharacterRig(textures);
+    this.proceduralRig = procedural;
+    this.contactShadow = procedural.contactShadow;
+
+    // Detach contact shadow from temporary rig so it persists cleanly when a GLB replaces the body
+    procedural.root.remove(this.contactShadow);
+    this.group.add(this.contactShadow);
+    this.group.add(procedural.root);
+
     this.group.position.copy(this.position);
     this.group.rotation.y = this.yaw;
+
+    // Attempt to upgrade seamlessly to a locally bundled rigged GLB/glTF model if present
+    void this.loadExternalGltfIfAvailable(options?.maxAnisotropy ?? 4);
+  }
+
+  private async loadExternalGltfIfAvailable(maxAnisotropy: number): Promise<void> {
+    const loaded = await tryLoadGltfSheruCharacter(maxAnisotropy);
+    if (!loaded) return;
+    if (this.disposed) {
+      loaded.dispose();
+      return;
+    }
+
+    if (this.proceduralRig) {
+      this.group.remove(this.proceduralRig.root);
+      this.proceduralRig.dispose();
+      this.proceduralRig = null;
+    }
+
+    this.gltfCharacter = loaded;
+    this.group.add(loaded.root);
+    if (this.activeOutfit) {
+      loaded.applyOutfit(this.activeOutfit);
+    }
+  }
+
+  public isUsingGltfModel(): boolean {
+    return this.gltfCharacter !== null;
   }
 
   public getAnimState(): CharacterAnimState {
@@ -69,11 +117,16 @@ export class PlayerController {
 
   public setVisible(visible: boolean): void {
     this.group.visible = visible;
-    this.rig.contactShadow.visible = visible;
+    this.contactShadow.visible = visible;
   }
 
   public applyOutfit(palette: OutfitPalette): void {
-    this.rig.applyOutfit(palette);
+    this.activeOutfit = palette;
+    if (this.gltfCharacter) {
+      this.gltfCharacter.applyOutfit(palette);
+    } else if (this.proceduralRig) {
+      this.proceduralRig.applyOutfit(palette);
+    }
   }
 
   public setPositionImmediate(x: number, y: number, z: number, yaw: number): void {
@@ -85,7 +138,7 @@ export class PlayerController {
     this.speed = 0;
     this.isGrounded = true;
     this.group.visible = true;
-    this.rig.contactShadow.visible = true;
+    this.contactShadow.visible = true;
     this.group.position.copy(this.position);
     this.group.rotation.set(0, this.yaw, 0);
   }
@@ -101,7 +154,7 @@ export class PlayerController {
     dt: number,
   ): void {
     this.group.visible = true;
-    this.rig.contactShadow.visible = false;
+    this.contactShadow.visible = false;
 
     const fwdX = Math.sin(bikeYaw);
     const fwdZ = Math.cos(bikeYaw);
@@ -112,7 +165,11 @@ export class PlayerController {
     this.group.position.copy(this.position);
     this.group.rotation.order = 'YXZ';
     this.group.rotation.set(0, bikeYaw, bikeRoll);
-    this.animator.applyRidingPose(this.rig, steerAngle, dt);
+    if (this.gltfCharacter) {
+      this.gltfCharacter.applyRidingPose(dt);
+    } else if (this.proceduralRig) {
+      this.animator.applyRidingPose(this.proceduralRig, steerAngle, dt);
+    }
   }
 
   public reset(): void {
@@ -126,7 +183,7 @@ export class PlayerController {
     this.coyoteTimer = 0;
     this.jumpBufferTimer = 0;
     this.group.visible = true;
-    this.rig.contactShadow.visible = true;
+    this.contactShadow.visible = true;
     this.group.position.copy(this.position);
     this.group.rotation.set(0, this.yaw, 0);
   }
@@ -256,22 +313,45 @@ export class PlayerController {
       this.isGrounded = true;
     }
 
-    // Drive smooth cross-faded procedural animation state machine
-    const animResult = this.animator.update(this.rig, {
-      dt,
-      speedRatio: Math.min(1, this.speed / RUN_SPEED),
-      isMoving,
-      isRunning: isMoving && this.speed > WALK_SPEED + 1.1,
-      isGrounded: this.isGrounded,
-      velocityY: this.velY,
-      justLanded: landedEvent,
-    });
+    // Drive animation via GLTF AnimationMixer (when real GLB is loaded) or temporary procedural rig
+    const isRunningNow = isMoving && this.speed > WALK_SPEED + 1.1;
+    const nextState: CharacterAnimState = !this.isGrounded
+      ? 'jump'
+      : isRunningNow
+        ? 'run'
+        : isMoving
+          ? 'walk'
+          : 'idle';
+    const speedRatio = Math.min(1, this.speed / RUN_SPEED);
+
+    let stepEvent = false;
+    if (this.gltfCharacter) {
+      this.animator.state = nextState;
+      const gltfAnim = this.gltfCharacter.updateAnimation(
+        dt,
+        nextState,
+        speedRatio,
+        this.isGrounded,
+      );
+      stepEvent = gltfAnim.stepEvent;
+    } else if (this.proceduralRig) {
+      const animResult = this.animator.update(this.proceduralRig, {
+        dt,
+        speedRatio,
+        isMoving,
+        isRunning: isRunningNow,
+        isGrounded: this.isGrounded,
+        velocityY: this.velY,
+        justLanded: landedEvent,
+      });
+      stepEvent = animResult.stepEvent;
+    }
 
     // Keep contact shadow flush on the ground below Sheru Bhai
     const heightAboveGround = Math.max(0, this.position.y - groundY);
-    this.rig.contactShadow.position.y = 0.024 - heightAboveGround;
+    this.contactShadow.position.y = 0.024 - heightAboveGround;
     const shadowScale = Math.max(0.5, 1 - heightAboveGround * 0.14);
-    this.rig.contactShadow.scale.set(shadowScale, shadowScale, 1);
+    this.contactShadow.scale.set(shadowScale, shadowScale, 1);
 
     this.group.position.copy(this.position);
     this.group.rotation.y = this.yaw;
@@ -286,7 +366,7 @@ export class PlayerController {
       isRunning: isMoving && this.speed > WALK_SPEED + 1.1,
       isGrounded: this.isGrounded,
       animState: this.animator.state,
-      stepEvent: animResult.stepEvent,
+      stepEvent,
       jumpedEvent,
       landedEvent,
     };
@@ -348,6 +428,16 @@ export class PlayerController {
   }
 
   public dispose(): void {
-    this.rig.dispose();
+    this.disposed = true;
+    this.contactShadow.geometry.dispose();
+    (this.contactShadow.material as THREE.Material).dispose();
+    if (this.gltfCharacter) {
+      this.gltfCharacter.dispose();
+      this.gltfCharacter = null;
+    }
+    if (this.proceduralRig) {
+      this.proceduralRig.dispose();
+      this.proceduralRig = null;
+    }
   }
 }
