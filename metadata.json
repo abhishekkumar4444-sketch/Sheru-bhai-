@@ -1,0 +1,6 @@
+{
+  "name": "Sheru Bhai – Open World",
+  "description": "Lightweight 3D open-world city prototype with third-person exploration, mobile touch controls, and building collisions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
