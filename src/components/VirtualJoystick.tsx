@@ -1,23 +1,25 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 interface VirtualJoystickProps {
   onChange: (x: number, y: number) => void;
 }
 
-const PAD_RADIUS = 62;
-const KNOB_MAX = 40;
-
 export function VirtualJoystick({ onChange }: VirtualJoystickProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const activePointerId = useRef<number | null>(null);
   const centerRef = useRef({ x: 0, y: 0 });
+  const maxTravelRef = useRef(30);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
   const [knob, setKnob] = useState({ x: 0, y: 0, active: false });
 
   const updateFromClient = (clientX: number, clientY: number) => {
+    const maxTravel = maxTravelRef.current;
     const dx = clientX - centerRef.current.x;
     const dy = clientY - centerRef.current.y;
     const dist = Math.hypot(dx, dy);
-    const clamped = Math.min(dist, KNOB_MAX);
+    const clamped = Math.min(dist, maxTravel);
     const angle = dist > 0.001 ? Math.atan2(dy, dx) : 0;
 
     const kx = Math.cos(angle) * clamped;
@@ -25,14 +27,35 @@ export function VirtualJoystick({ onChange }: VirtualJoystickProps) {
     setKnob({ x: kx, y: ky, active: true });
 
     // Normalize to [-1, 1]; invert Y so pushing up = forward (+1)
-    onChange(kx / KNOB_MAX, -(ky / KNOB_MAX));
+    onChangeRef.current(kx / maxTravel, -(ky / maxTravel));
   };
 
   const resetStick = () => {
     activePointerId.current = null;
     setKnob({ x: 0, y: 0, active: false });
-    onChange(0, 0);
+    onChangeRef.current(0, 0);
   };
+
+  // Window-level fallback ensures thumb dragging outside the pad still moves
+  // and releasing anywhere always resets the stick on Android WebView.
+  useEffect(() => {
+    const onWindowPointerMove = (e: PointerEvent) => {
+      if (activePointerId.current !== e.pointerId) return;
+      updateFromClient(e.clientX, e.clientY);
+    };
+    const onWindowPointerEnd = (e: PointerEvent) => {
+      if (activePointerId.current !== e.pointerId) return;
+      resetStick();
+    };
+    window.addEventListener('pointermove', onWindowPointerMove, { passive: true });
+    window.addEventListener('pointerup', onWindowPointerEnd);
+    window.addEventListener('pointercancel', onWindowPointerEnd);
+    return () => {
+      window.removeEventListener('pointermove', onWindowPointerMove);
+      window.removeEventListener('pointerup', onWindowPointerEnd);
+      window.removeEventListener('pointercancel', onWindowPointerEnd);
+    };
+  }, []);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
@@ -41,11 +64,16 @@ export function VirtualJoystick({ onChange }: VirtualJoystickProps) {
     if (!rect) return;
 
     activePointerId.current = e.pointerId;
+    maxTravelRef.current = Math.max(18, Math.min(rect.width, rect.height) * 0.32);
     centerRef.current = {
       x: rect.left + rect.width / 2,
       y: rect.top + rect.height / 2,
     };
-    e.currentTarget.setPointerCapture?.(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Window listeners act as fallback when pointer capture is unavailable
+    }
     updateFromClient(e.clientX, e.clientY);
   };
 
@@ -58,13 +86,17 @@ export function VirtualJoystick({ onChange }: VirtualJoystickProps) {
   const release = (e: React.PointerEvent<HTMLDivElement>) => {
     if (activePointerId.current !== e.pointerId) return;
     e.stopPropagation();
-    e.currentTarget.releasePointerCapture?.(e.pointerId);
+    try {
+      e.currentTarget.releasePointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore already-released pointers
+    }
     resetStick();
   };
 
   return (
     <div
-      className="touch-none select-none p-2 -m-2"
+      className="touch-none select-none"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div
@@ -76,21 +108,20 @@ export function VirtualJoystick({ onChange }: VirtualJoystickProps) {
         onPointerUp={release}
         onPointerCancel={release}
         onLostPointerCapture={release}
-        className="relative touch-none select-none cursor-pointer flex items-center justify-center rounded-full border-2 border-white/25 bg-[#0f1720]/58"
-        style={{ width: PAD_RADIUS * 2, height: PAD_RADIUS * 2 }}
+        className="joystick-pad relative touch-none select-none cursor-pointer flex items-center justify-center rounded-full border-2 border-white/30 bg-[#0f1720]/58"
       >
         {/* Directional guide ticks */}
-        <span className="pointer-events-none absolute top-2.5 h-1.5 w-1.5 rounded-full bg-white/45" />
-        <span className="pointer-events-none absolute bottom-2.5 h-1.5 w-1.5 rounded-full bg-white/45" />
-        <span className="pointer-events-none absolute left-2.5 h-1.5 w-1.5 rounded-full bg-white/45" />
-        <span className="pointer-events-none absolute right-2.5 h-1.5 w-1.5 rounded-full bg-white/45" />
+        <span className="pointer-events-none absolute top-1.5 h-1 w-1 rounded-full bg-white/45" />
+        <span className="pointer-events-none absolute bottom-1.5 h-1 w-1 rounded-full bg-white/45" />
+        <span className="pointer-events-none absolute left-1.5 h-1 w-1 rounded-full bg-white/45" />
+        <span className="pointer-events-none absolute right-1.5 h-1 w-1 rounded-full bg-white/45" />
 
         {/* Inner thumb ring */}
         <div
-          className={`pointer-events-none h-14 w-14 rounded-full border-2 transition-colors duration-100 ${
+          className={`joystick-knob pointer-events-none rounded-full border-2 transition-colors duration-100 ${
             knob.active
               ? 'bg-[#e27a3f]/92 border-[#ffd7b5] shadow-lg'
-              : 'bg-white/22 border-white/60'
+              : 'bg-white/24 border-white/65'
           }`}
           style={{
             transform: `translate3d(${knob.x}px, ${knob.y}px, 0)`,

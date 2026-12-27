@@ -48,14 +48,120 @@ jobs:
             echo "Existing android/ directory detected — preserving native Android files."
           fi
 
-      - name: Configure landscape orientation if not already set
+      - name: Configure Android landscape orientation and immersive fullscreen
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
-          if [ -f "$MANIFEST" ] && ! grep -q "android:screenOrientation" "$MANIFEST"; then
-            sed -i 's/android:name="\.MainActivity"/android:name=".MainActivity"\n            android:screenOrientation="sensorLandscape"/' "$MANIFEST"
-            echo "Applied sensorLandscape orientation to MainActivity."
-          else
-            echo "Existing screenOrientation setting preserved (or manifest not found)."
+          if [ -f "$MANIFEST" ]; then
+            python3 - "$MANIFEST" <<'PY'
+          import re, sys
+          path = sys.argv[1]
+          with open(path, "r", encoding="utf-8") as f:
+              src = f.read()
+
+          def patch_main_activity(match):
+              tag = match.group(0)
+              if "android:screenOrientation=" in tag:
+                  tag = re.sub(
+                      r'android:screenOrientation="[^"]*"',
+                      'android:screenOrientation="sensorLandscape"',
+                      tag,
+                  )
+              else:
+                  tag = tag.replace(
+                      'android:name=".MainActivity"',
+                      'android:name=".MainActivity"\n            android:screenOrientation="sensorLandscape"',
+                      1,
+                  )
+              if "android:configChanges=" not in tag:
+                  tag = tag.replace(
+                      'android:name=".MainActivity"',
+                      'android:name=".MainActivity"\n            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"',
+                      1,
+                  )
+              return tag
+
+          patched, count = re.subn(
+              r'<activity\b[^>]*android:name="\.MainActivity"[^>]*>',
+              patch_main_activity,
+              src,
+              count=1,
+              flags=re.S,
+          )
+          if count == 0:
+              raise SystemExit("MainActivity tag not found in AndroidManifest.xml")
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(patched)
+          print(f"Patched {path} with sensorLandscape orientation and configChanges.")
+          PY
+          fi
+
+          MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" 2>/dev/null | head -n 1)
+          if [ -n "$MAIN_ACT" ]; then
+            python3 - "$MAIN_ACT" <<'PY'
+          import sys
+          path = sys.argv[1]
+          with open(path, "r", encoding="utf-8") as f:
+              src = f.read()
+          if "applyImmersiveMode" in src:
+              print("MainActivity.java already patched.")
+              sys.exit(0)
+          imports = (
+              "import android.content.pm.ActivityInfo;\n"
+              "import android.os.Build;\n"
+              "import android.os.Bundle;\n"
+              "import android.view.WindowManager;\n"
+              "import androidx.core.view.WindowCompat;\n"
+              "import androidx.core.view.WindowInsetsCompat;\n"
+              "import androidx.core.view.WindowInsetsControllerCompat;\n"
+          )
+          src = src.replace("import com.getcapacitor.BridgeActivity;", imports + "import com.getcapacitor.BridgeActivity;", 1)
+          methods = """
+              private void applyImmersiveMode() {
+                  setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                  WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                      WindowManager.LayoutParams lp = getWindow().getAttributes();
+                      lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                      getWindow().setAttributes(lp);
+                  }
+                  WindowInsetsControllerCompat controller =
+                      WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+                  if (controller != null) {
+                      controller.setSystemBarsBehavior(
+                          WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                      );
+                      controller.hide(WindowInsetsCompat.Type.systemBars());
+                  }
+              }
+
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                  super.onCreate(savedInstanceState);
+                  applyImmersiveMode();
+              }
+
+              @Override
+              public void onWindowFocusChanged(boolean hasFocus) {
+                  super.onWindowFocusChanged(hasFocus);
+                  if (hasFocus) {
+                      applyImmersiveMode();
+                  }
+              }
+          }
+          """
+          idx = src.rfind("}")
+          if idx != -1:
+              src = src[:idx] + methods
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(src)
+          print(f"Applied landscape lock + immersive fullscreen to {path}")
+          PY
+          fi
+
+          if [ -f "$MANIFEST" ] && ! grep -q 'android:screenOrientation="sensorLandscape"' "$MANIFEST"; then
+            echo "::error::Failed to verify sensorLandscape in AndroidManifest.xml"
+            exit 1
           fi
 
       - name: Sync web bundle with Capacitor Android

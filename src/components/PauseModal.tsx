@@ -2,6 +2,8 @@ import {
   Camera,
   Home,
   ListChecks,
+  Maximize2,
+  Minimize2,
   Minus,
   Moon,
   Play,
@@ -24,6 +26,7 @@ interface PauseModalProps {
   cameraDistance: number;
   settings: ControlSettings;
   hasActiveMission: boolean;
+  isFullscreen: boolean;
   onResume: () => void;
   onOpenMissions: () => void;
   onRestart: () => void;
@@ -32,6 +35,7 @@ interface PauseModalProps {
   onCycleTimeOfDay: () => void;
   onToggleAutoDayNight: () => void;
   onToggleMute: () => void;
+  onToggleFullscreen: () => void;
   onChangeSettings: (next: ControlSettings) => void;
   onZoomStep: (delta: number) => void;
   onZoomSlider: (distance: number) => void;
@@ -52,6 +56,7 @@ export function PauseModal({
   cameraDistance,
   settings,
   hasActiveMission,
+  isFullscreen,
   onResume,
   onOpenMissions,
   onRestart,
@@ -60,6 +65,7 @@ export function PauseModal({
   onCycleTimeOfDay,
   onToggleAutoDayNight,
   onToggleMute,
+  onToggleFullscreen,
   onChangeSettings,
   onZoomStep,
   onZoomSlider,
@@ -128,20 +134,20 @@ export function PauseModal({
               <span>Main Menu</span>
             </button>
 
-            <div className="mt-1 grid grid-cols-2 gap-2">
+            <div className="mt-1 grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={onToggleMute}
-                className="cursor-pointer flex h-10 items-center justify-center gap-1.5 rounded-lg border border-white/20 bg-white/8 text-xs font-semibold text-white hover:bg-white/18"
+                className="cursor-pointer flex h-10 items-center justify-center gap-1 rounded-lg border border-white/20 bg-white/8 px-2 text-xs font-semibold text-white hover:bg-white/18"
               >
                 {muted ? <VolumeX className="h-4 w-4 text-red-300" /> : <Volume2 className="h-4 w-4 text-emerald-300" />}
-                <span>{muted ? 'Audio Off' : 'Audio On'}</span>
+                <span>{muted ? 'Off' : 'Sound'}</span>
               </button>
 
               <button
                 type="button"
                 onClick={onCycleTimeOfDay}
-                className="cursor-pointer flex h-10 items-center justify-center gap-1.5 rounded-lg border border-white/20 bg-white/8 text-xs font-semibold capitalize text-white hover:bg-white/18"
+                className="cursor-pointer flex h-10 items-center justify-center gap-1 rounded-lg border border-white/20 bg-white/8 px-2 text-xs font-semibold capitalize text-white hover:bg-white/18"
               >
                 {timeOfDay === 'day' ? (
                   <Sun className="h-4 w-4 text-amber-300" />
@@ -151,6 +157,19 @@ export function PauseModal({
                   <Moon className="h-4 w-4 text-sky-200" />
                 )}
                 <span>{timeOfDay}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleFullscreen}
+                className="cursor-pointer flex h-10 items-center justify-center gap-1 rounded-lg border border-white/20 bg-white/8 px-2 text-xs font-semibold text-white hover:bg-white/18"
+              >
+                {isFullscreen ? (
+                  <Minimize2 className="h-4 w-4 text-amber-300" />
+                ) : (
+                  <Maximize2 className="h-4 w-4 text-amber-300" />
+                )}
+                <span>{isFullscreen ? 'Exit' : 'Full'}</span>
               </button>
             </div>
           </div>

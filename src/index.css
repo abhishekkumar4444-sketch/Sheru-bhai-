@@ -34,15 +34,146 @@
 
 /* Android display cutout & navigation bar safe-area helpers */
 .safe-area-hud {
-  padding-top: max(0.6rem, env(safe-area-inset-top));
-  padding-right: max(0.75rem, env(safe-area-inset-right));
-  padding-bottom: max(0.65rem, env(safe-area-inset-bottom));
-  padding-left: max(0.75rem, env(safe-area-inset-left));
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+  padding-right: max(0.65rem, env(safe-area-inset-right));
+  padding-bottom: max(0.55rem, env(safe-area-inset-bottom));
+  padding-left: max(0.65rem, env(safe-area-inset-left));
 }
 
 .safe-area-menu {
-  padding-top: max(1rem, env(safe-area-inset-top));
-  padding-right: max(1.25rem, env(safe-area-inset-right));
-  padding-bottom: max(1rem, env(safe-area-inset-bottom));
-  padding-left: max(1.25rem, env(safe-area-inset-left));
+  padding-top: max(0.65rem, env(safe-area-inset-top));
+  padding-right: max(1rem, env(safe-area-inset-right));
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  padding-left: max(1rem, env(safe-area-inset-left));
+}
+
+/* Responsive main menu sizing driven by both viewport width and dvh height */
+.menu-title {
+  font-size: clamp(1.85rem, min(8vw, 13.5dvh), 5.2rem);
+  line-height: 0.92;
+}
+
+.menu-desc {
+  font-size: clamp(0.75rem, min(1.8vw, 3.3dvh), 1rem);
+  line-height: 1.3;
+  max-width: 28rem;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.menu-play-btn {
+  min-height: 44px;
+  padding: clamp(0.5rem, 2.2dvh, 0.85rem) clamp(1.5rem, 4.2vw, 2.6rem);
+  font-size: clamp(1.15rem, 4.6dvh, 1.65rem);
+  line-height: 1.05;
+}
+
+/* Width- & height-aware HUD sizing (guarantees fit on 320x729, 729x320, and 1280x720) */
+.minimap-canvas {
+  width: clamp(56px, min(17.5vw, 22dvh), 124px);
+  height: clamp(56px, min(17.5vw, 22dvh), 124px);
+}
+
+.joystick-pad {
+  width: clamp(76px, min(28vw, 29dvh), 116px);
+  height: clamp(76px, min(28vw, 29dvh), 116px);
+}
+
+.joystick-knob {
+  width: clamp(32px, min(12vw, 12.5dvh), 50px);
+  height: clamp(32px, min(12vw, 12.5dvh), 50px);
+}
+
+.btn-sprint {
+  width: clamp(58px, min(20vw, 22dvh), 90px);
+  height: clamp(58px, min(20vw, 22dvh), 90px);
+}
+
+.btn-jump {
+  width: clamp(46px, min(15.5vw, 16.5dvh), 64px);
+  height: clamp(46px, min(15.5vw, 16.5dvh), 64px);
+}
+
+.btn-interact {
+  width: clamp(44px, min(14.5vw, 15.5dvh), 58px);
+  height: clamp(44px, min(14.5vw, 15.5dvh), 58px);
+}
+
+.btn-lock {
+  width: clamp(34px, min(11vw, 11.5dvh), 42px);
+  height: clamp(34px, min(11vw, 11.5dvh), 42px);
+}
+
+.btn-drive {
+  width: clamp(48px, min(16vw, 18dvh), 76px);
+  height: clamp(48px, min(16vw, 18dvh), 76px);
+}
+
+.btn-gas {
+  width: clamp(54px, min(18vw, 19.5dvh), 82px);
+  height: clamp(58px, min(20vw, 22dvh), 92px);
+}
+
+/* Right-side thumb cluster: 2x2 grid on narrow widths so buttons never clip at 320px */
+.hud-right-cluster {
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-rows: auto auto;
+  gap: 0.45rem;
+  align-items: end;
+  justify-items: center;
+}
+
+@media (min-width: 560px) {
+  .hud-right-cluster {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-end;
+    gap: 0.5rem;
+  }
+}
+
+/* Compact short-landscape overrides (e.g., 729x320 Android phones) */
+@media (max-height: 500px) {
+  .safe-area-menu {
+    padding-top: max(0.5rem, env(safe-area-inset-top));
+    padding-bottom: max(0.55rem, env(safe-area-inset-bottom));
+    padding-left: max(0.9rem, env(safe-area-inset-left));
+    padding-right: max(0.9rem, env(safe-area-inset-right));
+  }
+
+  .safe-area-hud {
+    padding-top: max(0.35rem, env(safe-area-inset-top));
+    padding-bottom: max(0.45rem, env(safe-area-inset-bottom));
+    padding-left: max(0.55rem, env(safe-area-inset-left));
+    padding-right: max(0.55rem, env(safe-area-inset-right));
+  }
+
+  .menu-hero-gap {
+    margin-top: 0.4rem;
+  }
+
+  .menu-actions-gap {
+    margin-top: 0.6rem;
+  }
+
+  .menu-hints-desktop {
+    display: none !important;
+  }
+
+  .hud-mission-top {
+    top: max(0.35rem, env(safe-area-inset-top));
+  }
+}
+
+@media (min-height: 501px) {
+  .menu-hero-gap {
+    margin-top: 0.85rem;
+  }
+
+  .menu-actions-gap {
+    margin-top: 1.35rem;
+  }
 }

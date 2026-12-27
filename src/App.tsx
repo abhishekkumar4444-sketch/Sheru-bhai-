@@ -9,11 +9,14 @@ import {
   Coins,
   Crosshair,
   Flag,
+  Hand,
   Home,
   ListChecks,
   Lock,
   LogOut,
+  Maximize2,
   MessageCircle,
+  Minimize2,
   Moon,
   Pause,
   RotateCcw,
@@ -31,6 +34,11 @@ import { MissionListModal } from './components/MissionListModal';
 import { PauseModal } from './components/PauseModal';
 import { VirtualJoystick } from './components/VirtualJoystick';
 import { SheruGameEngine } from './game/engine';
+import {
+  enterImmersiveFullscreen,
+  isFullscreenActive,
+  toggleImmersiveFullscreen,
+} from './game/fullscreen';
 import { MISSION_DURATION_SECONDS, MISSION_START_POS } from './game/mission/policeChaseMission';
 import type {
   CameraViewMode,
@@ -191,6 +199,7 @@ export default function App() {
   const [missionsOpen, setMissionsOpen] = useState(false);
   const [settings, setSettings] = useState<ControlSettings>(() => loadControlSettings());
   const [muted, setMuted] = useState<boolean>(() => loadAppPrefs().muted);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(() => isFullscreenActive());
   const [runLocked, setRunLocked] = useState(false);
   const [runHeld, setRunHeld] = useState(false);
   const [gasHeld, setGasHeld] = useState(false);
@@ -279,7 +288,22 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    const syncFullscreen = () => setIsFullscreen(isFullscreenActive());
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    document.addEventListener('webkitfullscreenchange', syncFullscreen);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFullscreen);
+      document.removeEventListener('webkitfullscreenchange', syncFullscreen);
+    };
+  }, []);
+
+  const handleToggleFullscreen = useCallback(() => {
+    void toggleImmersiveFullscreen().then((active) => setIsFullscreen(active));
+  }, []);
+
   const handlePlay = useCallback(() => {
+    void enterImmersiveFullscreen().then((active) => setIsFullscreen(active));
     setScreen('playing');
     setPaused(false);
     setMissionsOpen(false);
@@ -476,14 +500,22 @@ export default function App() {
 
   const handleRunPointerDown = useCallback((e: React.PointerEvent<HTMLButtonElement>) => {
     e.stopPropagation();
-    e.currentTarget.setPointerCapture?.(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore Android WebView pointer capture errors
+    }
     setRunHeld(true);
     engineRef.current?.setTouchRunHold(true);
   }, []);
 
   const handleRunPointerUp = useCallback((e: React.PointerEvent<HTMLButtonElement>) => {
     e.stopPropagation();
-    e.currentTarget.releasePointerCapture?.(e.pointerId);
+    try {
+      e.currentTarget.releasePointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore already-released pointers
+    }
     setRunHeld(false);
     engineRef.current?.setTouchRunHold(false);
   }, []);
@@ -517,25 +549,51 @@ export default function App() {
     engineRef.current?.closeDialogue();
   }, []);
 
+  const handleQuickAction = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>) => {
+      e.stopPropagation();
+      if (hud.nearbyVehicle) {
+        engineRef.current?.triggerInteract();
+      } else if (hud.activeDialogue || hud.nearbyNpc) {
+        engineRef.current?.triggerTalk();
+      } else if (hud.mission.phase === 'idle' && hud.mission.nearStart) {
+        engineRef.current?.startMission();
+      }
+    },
+    [hud.nearbyVehicle, hud.activeDialogue, hud.nearbyNpc, hud.mission.phase, hud.mission.nearStart],
+  );
+
   const bindDriveHold = (
     setter: (v: boolean) => void,
     engineSetter: (v: boolean) => void,
   ) => ({
     onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
       e.stopPropagation();
-      e.currentTarget.setPointerCapture?.(e.pointerId);
+      try {
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+      } catch {
+        // Ignore Android WebView pointer capture errors
+      }
       setter(true);
       engineSetter(true);
     },
     onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
       e.stopPropagation();
-      e.currentTarget.releasePointerCapture?.(e.pointerId);
+      try {
+        e.currentTarget.releasePointerCapture?.(e.pointerId);
+      } catch {
+        // Ignore already-released pointers
+      }
       setter(false);
       engineSetter(false);
     },
     onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => {
       e.stopPropagation();
-      e.currentTarget.releasePointerCapture?.(e.pointerId);
+      try {
+        e.currentTarget.releasePointerCapture?.(e.pointerId);
+      } catch {
+        // Ignore already-released pointers
+      }
       setter(false);
       engineSetter(false);
     },
@@ -566,22 +624,24 @@ export default function App() {
         </div>
       )}
 
-      {/* MAIN MENU OVERLAY */}
+      {/* MAIN MENU OVERLAY — fully responsive for 320px-500px Android landscape & desktop */}
       {screen === 'menu' && (
-        <div className="safe-area-menu pointer-events-none absolute inset-0 z-20 flex flex-col justify-between bg-gradient-to-t from-[#0d141b]/88 via-[#0d141b]/28 to-[#0d141b]/50">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <p className="text-[11px] font-medium tracking-wider text-amber-200/95 sm:text-xs">
-              Open World 3D · 5 City Missions
+        <div className="safe-area-menu pointer-events-none absolute inset-0 z-20 flex flex-col justify-between overflow-hidden bg-gradient-to-t from-[#0d141b]/90 via-[#0d141b]/32 to-[#0d141b]/55">
+          {/* Compact Top Utility Bar */}
+          <div className="flex shrink-0 items-center justify-between gap-2">
+            <p className="truncate text-[11px] font-medium tracking-wider text-amber-200/95 sm:text-xs">
+              Open World 3D · 5 Missions
             </p>
-            <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-2">
-              <div className="flex items-center gap-1.5 rounded-md border border-amber-300/40 bg-[#0f1720]/85 px-2.5 py-2 text-xs font-bold text-amber-200 tabular-nums">
+            <div className="pointer-events-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <div className="flex h-9 items-center gap-1 rounded-md border border-amber-300/40 bg-[#0f1720]/85 px-2 text-xs font-bold text-amber-200 tabular-nums">
                 <Coins className="h-3.5 w-3.5 text-amber-300" />
                 <span>{hud.mission.coins}</span>
               </div>
               <button
                 type="button"
                 onClick={handleCycleTimeOfDay}
-                className="cursor-pointer flex min-h-9 items-center gap-1.5 rounded-md border border-white/25 bg-[#0f1720]/80 px-3 py-1.5 text-xs font-medium capitalize text-white transition-colors hover:bg-[#1b2733] whitespace-nowrap shrink-0"
+                aria-label={`Time of day ${hud.timeOfDay}`}
+                className="cursor-pointer flex h-9 items-center gap-1 rounded-md border border-white/25 bg-[#0f1720]/82 px-2.5 text-xs font-medium capitalize text-white transition-colors hover:bg-[#1b2733] whitespace-nowrap shrink-0"
               >
                 {hud.timeOfDay === 'day' ? (
                   <Sun className="h-3.5 w-3.5 text-amber-300" />
@@ -590,50 +650,60 @@ export default function App() {
                 ) : (
                   <Moon className="h-3.5 w-3.5 text-sky-200" />
                 )}
-                <span>{hud.timeOfDay}</span>
+                <span className="hidden sm:inline">{hud.timeOfDay}</span>
               </button>
               <button
                 type="button"
                 onClick={handleToggleQuality}
-                className="cursor-pointer min-h-9 rounded-md border border-white/25 bg-[#0f1720]/80 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#1b2733] whitespace-nowrap shrink-0"
+                className="cursor-pointer flex h-9 items-center rounded-md border border-white/25 bg-[#0f1720]/82 px-2.5 text-xs font-medium text-white transition-colors hover:bg-[#1b2733] whitespace-nowrap shrink-0"
               >
-                Graphics: {QUALITY_LABELS[quality]}
+                {QUALITY_LABELS[quality]}
               </button>
               <button
                 type="button"
                 onClick={handleToggleMute}
                 aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-                className="cursor-pointer flex h-9 w-9 items-center justify-center rounded-md border border-white/25 bg-[#0f1720]/80 text-white transition-colors hover:bg-[#1b2733]"
+                className="cursor-pointer flex h-9 w-9 items-center justify-center rounded-md border border-white/25 bg-[#0f1720]/82 text-white transition-colors hover:bg-[#1b2733]"
               >
                 {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleFullscreen}
+                aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+                title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                className="cursor-pointer flex h-9 w-9 items-center justify-center rounded-md border border-white/25 bg-[#0f1720]/82 text-white transition-colors hover:bg-[#1b2733]"
+              >
+                {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
               </button>
             </div>
           </div>
 
-          <div className="max-w-xl pb-1 sm:pb-5">
-            <h1 className="font-display text-[clamp(2.6rem,8vw,5.6rem)] font-extrabold leading-[0.92] tracking-tight text-white drop-shadow-md">
+          {/* Bottom-Left Hero Block — sized with clamp() & dvh so PLAY GAME is always visible */}
+          <div className="min-w-0 max-w-xl shrink-0">
+            <h1 className="menu-title font-display font-extrabold tracking-tight text-white drop-shadow-md">
               Sheru Bhai
               <span className="block text-[#f0934f]">Open World</span>
             </h1>
 
-            <p className="mt-2.5 max-w-md text-xs leading-relaxed text-slate-200 sm:mt-4 sm:text-base">
-              Explore the city on foot or by car &amp; bike, complete 5 unlockable missions, earn coins, and keep exploring offline.
+            <p className="menu-desc menu-hero-gap text-slate-200">
+              Explore the 3D city, drive vehicles, and beat 5 missions.
             </p>
 
-            <div className="pointer-events-auto mt-4 flex flex-wrap items-center gap-3 sm:mt-6">
+            <div className="menu-actions-gap pointer-events-auto flex flex-wrap items-center gap-2.5 sm:gap-3">
               <button
                 type="button"
                 onClick={handlePlay}
-                className="cursor-pointer rounded-md bg-[#e07136] px-10 py-3 font-display text-2xl font-bold tracking-wider text-white shadow-lg transition-transform duration-150 hover:bg-[#ee7e43] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+                className="menu-play-btn cursor-pointer rounded-md bg-[#e07136] font-display font-bold tracking-wider text-white shadow-lg transition-transform duration-150 hover:bg-[#ee7e43] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 whitespace-nowrap"
               >
-                PLAY
+                PLAY GAME
               </button>
-              <span className="rounded-md border border-white/20 bg-[#0f1720]/78 px-3 py-2 text-xs font-semibold text-amber-200">
-                {hud.mission.completedCount}/{hud.mission.totalCount} Missions Complete
+              <span className="rounded-md border border-white/20 bg-[#0f1720]/80 px-2.5 py-2 text-[11px] font-semibold text-amber-200 sm:text-xs whitespace-nowrap">
+                {hud.mission.completedCount}/{hud.mission.totalCount} Missions Done
               </span>
             </div>
 
-            <div className="mt-3 hidden flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-200/85 lg:flex">
+            <div className="menu-hints-desktop mt-3 hidden flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-200/85 lg:flex">
               <span>WASD / Joystick · Drag to Look · Shift Sprint · Space Jump · T Talk · F Vehicle · M Mission · P Pause</span>
             </div>
           </div>
@@ -741,7 +811,7 @@ export default function App() {
 
           {/* Active Mission Name, Objective, Progress & Timer */}
           {hud.mission.phase === 'active' && (
-            <div className="pointer-events-none absolute top-2 left-1/2 z-20 flex w-[min(56vw,340px)] min-w-[210px] -translate-x-1/2 flex-col items-center gap-1.5 sm:top-4 sm:w-[min(90vw,360px)]">
+            <div className="hud-mission-top pointer-events-none absolute top-2 left-1/2 z-20 flex w-[min(56vw,340px)] min-w-[210px] -translate-x-1/2 flex-col items-center gap-1.5 sm:top-4 sm:w-[min(90vw,360px)]">
               <div className="w-full rounded-lg border border-amber-300/60 bg-[#0d141c]/92 px-3 py-1.5 text-white shadow-xl sm:px-3.5 sm:py-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-amber-200">
@@ -825,160 +895,202 @@ export default function App() {
             </div>
           )}
 
-          {/* Shared Start Mission Button (works both on foot AND while driving) */}
-          {hud.mission.phase === 'idle' && hud.mission.nearStart && hud.mission.nearbyMission && (
-            <div className="pointer-events-none absolute bottom-32 left-1/2 z-20 -translate-x-1/2 sm:bottom-36">
+          {/* Shared Floating Center Prompts (kept above bottom controls so controls never shift or clip) */}
+          <div className="pointer-events-none absolute bottom-[clamp(104px,31dvh,148px)] left-1/2 z-20 flex w-[min(92vw,420px)] -translate-x-1/2 flex-col items-center gap-2">
+            {/* Active Hindi NPC Dialogue Card */}
+            {!hud.isDriving && hud.activeDialogue && (
+              <div className="pointer-events-auto w-full rounded-lg border border-amber-200/45 bg-[#0d141c]/92 px-3.5 py-2.5 text-white shadow-xl">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="text-sm font-bold text-amber-300">
+                      {hud.activeDialogue.speaker}
+                    </span>
+                    <span className="ml-2 text-[11px] text-white/65">
+                      {hud.activeDialogue.role}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onPointerDown={handleCloseDialogue}
+                    aria-label="Close dialogue"
+                    className="cursor-pointer rounded p-0.5 text-white/60 hover:bg-white/10 hover:text-white"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-slate-100 sm:text-sm">
+                  “{hud.activeDialogue.line}”
+                </p>
+                <div className="mt-2 flex items-center justify-between text-[11px]">
+                  <span className="text-white/55 tabular-nums">
+                    {hud.activeDialogue.lineIndex + 1} / {hud.activeDialogue.totalLines}
+                  </span>
+                  <button
+                    type="button"
+                    onPointerDown={handleTalk}
+                    className="cursor-pointer rounded bg-[#e07136] px-3 py-1 font-semibold text-white hover:bg-[#ee7e43] active:scale-95"
+                  >
+                    {hud.activeDialogue.lineIndex + 1 < hud.activeDialogue.totalLines
+                      ? 'आगे · Next (T)'
+                      : 'बंद करें · Done'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Shared Start Mission Button (works both on foot AND while driving) */}
+            {hud.mission.phase === 'idle' && hud.mission.nearStart && hud.mission.nearbyMission && (
               <button
                 type="button"
                 onPointerDown={handleStartMission}
-                className="pointer-events-auto cursor-pointer flex items-center gap-2 rounded-md border-2 border-amber-200 bg-[#b83227] px-4 py-2 font-display text-xl font-bold tracking-wider text-white shadow-xl transition-transform hover:bg-[#cf3b2f] active:scale-95 whitespace-nowrap"
+                className="pointer-events-auto cursor-pointer flex max-w-full items-center gap-1.5 rounded-md border-2 border-amber-200 bg-[#b83227] px-3 py-1.5 font-display text-base font-bold tracking-wider text-white shadow-xl transition-transform hover:bg-[#cf3b2f] active:scale-95 sm:px-4 sm:py-2 sm:text-xl"
               >
-                <Flag className="h-5 w-5 text-amber-200" />
-                <span>Start {hud.mission.nearbyMission.title}</span>
-                <span className="rounded bg-black/30 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-amber-200 tabular-nums">
+                <Flag className="h-4 w-4 shrink-0 text-amber-200 sm:h-5 sm:w-5" />
+                <span className="truncate">Start {hud.mission.nearbyMission.title}</span>
+                <span className="shrink-0 rounded bg-black/30 px-1.5 py-0.5 font-sans text-[10px] font-semibold text-amber-200 tabular-nums">
                   +{hud.mission.nearbyMission.rewardCoins}
                 </span>
-                <span className="rounded bg-black/30 px-1.5 py-0.5 font-sans text-[11px] font-semibold">
-                  M
-                </span>
               </button>
-            </div>
-          )}
+            )}
 
-          {/* Center-bottom notification when exit is blocked */}
-          {hud.notice && (
-            <div className="self-center rounded-md border border-amber-300/40 bg-[#1c140d]/90 px-4 py-2 text-xs font-semibold text-amber-200 shadow-lg">
-              {hud.notice}
-            </div>
-          )}
+            {/* Context prompts for Talk & Enter Vehicle */}
+            {!hud.isDriving && !hud.activeDialogue && (hud.nearbyNpc || hud.nearbyVehicle) && (
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {hud.nearbyNpc && (
+                  <button
+                    type="button"
+                    onPointerDown={handleTalk}
+                    className="pointer-events-auto cursor-pointer flex items-center gap-1.5 rounded-md border border-amber-200/80 bg-[#1e3a5f]/92 px-3 py-1.5 text-xs font-semibold text-white shadow-lg transition-transform active:scale-95 whitespace-nowrap sm:text-sm"
+                  >
+                    <MessageCircle className="h-4 w-4 text-amber-300" />
+                    <span>Talk · {hud.nearbyNpc.name}</span>
+                  </button>
+                )}
 
-          {/* Bottom Controls: On-Foot Mode OR Vehicle Driving Mode */}
+                {hud.nearbyVehicle && (
+                  <button
+                    type="button"
+                    onPointerDown={handleInteract}
+                    className="pointer-events-auto cursor-pointer flex items-center gap-1.5 rounded-md border border-amber-200 bg-[#e07136] px-3.5 py-1.5 font-display text-lg font-bold tracking-wider text-white shadow-lg transition-transform active:scale-95 whitespace-nowrap sm:text-xl"
+                  >
+                    {hud.nearbyVehicle.kind === 'car' ? (
+                      <Car className="h-4 w-4 sm:h-5 sm:w-5" />
+                    ) : (
+                      <Bike className="h-4 w-4 sm:h-5 sm:w-5" />
+                    )}
+                    <span>Enter {hud.nearbyVehicle.kind === 'car' ? 'Car' : 'Bike'}</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Notification when vehicle exit is blocked */}
+            {hud.notice && (
+              <div className="rounded-md border border-amber-300/40 bg-[#1c140d]/92 px-3.5 py-1.5 text-center text-xs font-semibold text-amber-200 shadow-lg">
+                {hud.notice}
+              </div>
+            )}
+          </div>
+
+          {/* Bottom Controls: On-Foot Mode OR Vehicle Driving Mode (100% open center for camera drag) */}
           {!hud.isDriving ? (
-            <div className="flex items-end justify-between gap-4 pb-1">
-              <div className="pointer-events-auto">
+            <div className="pointer-events-none flex w-full items-end justify-between gap-2">
+              {/* Bottom-Left Safe Area: Responsive Virtual Joystick */}
+              <div className="pointer-events-auto shrink-0">
                 <VirtualJoystick onChange={handleJoystick} />
               </div>
 
-              <div className="flex flex-col items-center gap-2 max-w-[340px] sm:max-w-md">
-                {/* Active Hindi NPC Dialogue Card */}
-                {hud.activeDialogue && (
-                  <div className="pointer-events-auto w-full rounded-lg border border-amber-200/45 bg-[#0d141c]/92 px-4 py-3 text-white shadow-xl">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="text-sm font-bold text-amber-300">
-                          {hud.activeDialogue.speaker}
-                        </span>
-                        <span className="ml-2 text-[11px] text-white/65">
-                          {hud.activeDialogue.role}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onPointerDown={handleCloseDialogue}
-                        aria-label="Close dialogue"
-                        className="cursor-pointer rounded p-0.5 text-white/60 hover:bg-white/10 hover:text-white"
-                      >
-                        <X className="h-4 w-4" />
-                      </button>
-                    </div>
-                    <p className="mt-1.5 text-sm leading-relaxed text-slate-100">
-                      “{hud.activeDialogue.line}”
-                    </p>
-                    <div className="mt-2.5 flex items-center justify-between text-[11px]">
-                      <span className="text-white/55 tabular-nums">
-                        {hud.activeDialogue.lineIndex + 1} / {hud.activeDialogue.totalLines}
-                      </span>
-                      <button
-                        type="button"
-                        onPointerDown={handleTalk}
-                        className="cursor-pointer rounded bg-[#e07136] px-3 py-1 font-semibold text-white hover:bg-[#ee7e43] active:scale-95"
-                      >
-                        {hud.activeDialogue.lineIndex + 1 < hud.activeDialogue.totalLines
-                          ? 'आगे · Next (T)'
-                          : 'बंद करें · Done'}
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  {/* Functional Talk button appears when near a pedestrian NPC */}
-                  {hud.nearbyNpc && !hud.activeDialogue && (
-                    <button
-                      type="button"
-                      onPointerDown={handleTalk}
-                      className="pointer-events-auto cursor-pointer flex items-center gap-2 rounded-md border border-amber-200/80 bg-[#1e3a5f]/92 px-3.5 py-2 text-sm font-semibold text-white shadow-lg transition-transform active:scale-95 whitespace-nowrap"
-                    >
-                      <MessageCircle className="h-4 w-4 text-amber-300" />
-                      <span>Talk · {hud.nearbyNpc.name}</span>
-                      <span className="rounded bg-black/30 px-1.5 py-0.5 text-[10px] font-semibold">
-                        T
-                      </span>
-                    </button>
-                  )}
-
-                  {/* Functional Enter Vehicle button appears when near Car or Bike */}
-                  {hud.nearbyVehicle && (
-                    <button
-                      type="button"
-                      onPointerDown={handleInteract}
-                      className="pointer-events-auto cursor-pointer flex items-center gap-2 rounded-md border border-amber-200 bg-[#e07136] px-4 py-2 font-display text-xl font-bold tracking-wider text-white shadow-lg transition-transform active:scale-95 whitespace-nowrap"
-                    >
-                      {hud.nearbyVehicle.kind === 'car' ? (
-                        <Car className="h-5 w-5" />
-                      ) : (
-                        <Bike className="h-5 w-5" />
-                      )}
-                      <span>Enter {hud.nearbyVehicle.kind === 'car' ? 'Car' : 'Bike'}</span>
-                      <span className="ml-1 rounded bg-black/25 px-1.5 py-0.5 font-sans text-[11px] font-semibold">
-                        F
-                      </span>
-                    </button>
-                  )}
-                </div>
-
-                <div className="hidden lg:flex items-center gap-2 rounded bg-[#0f1720]/68 px-3 py-1.5 text-[11px] text-white/85 whitespace-nowrap">
-                  <span>WASD Move</span>
-                  <span aria-hidden="true">·</span>
-                  <span>Shift Sprint</span>
-                  <span aria-hidden="true">·</span>
-                  <span>Space Jump</span>
-                  <span aria-hidden="true">·</span>
-                  <span>T Talk</span>
-                  <span aria-hidden="true">·</span>
-                  <span>F Vehicle</span>
-                  <span aria-hidden="true">·</span>
-                  <span>M Mission</span>
-                </div>
+              {/* Desktop-only hint strip (never crowds mobile widths or short landscape heights) */}
+              <div className="menu-hints-desktop mb-1 hidden items-center gap-2 rounded bg-[#0f1720]/68 px-3 py-1.5 text-[11px] text-white/85 whitespace-nowrap lg:flex">
+                <span>WASD Move</span>
+                <span aria-hidden="true">·</span>
+                <span>Shift Run</span>
+                <span aria-hidden="true">·</span>
+                <span>Space Jump</span>
+                <span aria-hidden="true">·</span>
+                <span>T Talk</span>
+                <span aria-hidden="true">·</span>
+                <span>F Vehicle</span>
+                <span aria-hidden="true">·</span>
+                <span>M Mission</span>
               </div>
 
-              <div className="pointer-events-auto flex items-end gap-2.5 sm:gap-3">
-                <div className="flex flex-col items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleToggleRunLock}
-                    aria-label={runLocked ? 'Unlock auto-sprint' : 'Lock auto-sprint'}
-                    title={runLocked ? 'Unlock sprint' : 'Lock sprint'}
-                    className={`cursor-pointer flex h-11 w-11 items-center justify-center rounded-full border text-xs font-semibold transition-colors ${
-                      runLocked
-                        ? 'border-amber-200 bg-[#e07136] text-white'
-                        : 'border-white/25 bg-[#0f1720]/75 text-white/90 hover:bg-[#1c2834]'
-                    }`}
-                  >
-                    <Lock className="h-4 w-4" />
-                  </button>
+              {/* Bottom-Right Safe Area: 2x2 grid on narrow phones, row on wider landscape */}
+              <div className="hud-right-cluster pointer-events-auto shrink-0">
+                {/* Always-visible Interaction Button (USE / DRIVE / TALK / PLAY) */}
+                <button
+                  type="button"
+                  onPointerDown={handleQuickAction}
+                  aria-label={
+                    hud.nearbyVehicle
+                      ? `Enter ${hud.nearbyVehicle.kind}`
+                      : hud.nearbyNpc || hud.activeDialogue
+                        ? 'Talk to NPC'
+                        : hud.mission.phase === 'idle' && hud.mission.nearStart
+                          ? 'Start nearby mission'
+                          : 'Use or interact'
+                  }
+                  className={`btn-interact cursor-pointer flex touch-none flex-col items-center justify-center rounded-full border-2 text-white shadow-lg transition-all active:scale-95 ${
+                    hud.nearbyVehicle
+                      ? 'border-amber-100 bg-[#e07136]'
+                      : hud.nearbyNpc || hud.activeDialogue
+                        ? 'border-sky-200 bg-[#1e4d7a]'
+                        : hud.mission.phase === 'idle' && hud.mission.nearStart
+                          ? 'border-amber-200 bg-[#b83227]'
+                          : 'border-white/25 bg-[#0f1720]/58 text-white/70'
+                  }`}
+                >
+                  {hud.nearbyVehicle ? (
+                    hud.nearbyVehicle.kind === 'car' ? (
+                      <Car className="h-4 w-4 sm:h-5 sm:w-5" />
+                    ) : (
+                      <Bike className="h-4 w-4 sm:h-5 sm:w-5" />
+                    )
+                  ) : hud.nearbyNpc || hud.activeDialogue ? (
+                    <MessageCircle className="h-4 w-4 sm:h-5 sm:w-5" />
+                  ) : hud.mission.phase === 'idle' && hud.mission.nearStart ? (
+                    <Flag className="h-4 w-4 sm:h-5 sm:w-5" />
+                  ) : (
+                    <Hand className="h-4 w-4 sm:h-5 sm:w-5" />
+                  )}
+                  <span className="mt-0.5 text-[9px] font-bold leading-none tracking-wide">
+                    {hud.nearbyVehicle
+                      ? 'DRIVE'
+                      : hud.nearbyNpc || hud.activeDialogue
+                        ? 'TALK'
+                        : hud.mission.phase === 'idle' && hud.mission.nearStart
+                          ? 'PLAY'
+                          : 'USE'}
+                  </span>
+                </button>
 
-                  <button
-                    type="button"
-                    onPointerDown={handleJump}
-                    aria-label="Jump"
-                    className="cursor-pointer flex h-16 w-16 touch-none flex-col items-center justify-center rounded-full border-2 border-white/35 bg-[#0f1720]/76 text-white shadow-lg transition-transform active:scale-95"
-                  >
-                    <ArrowUp className="h-6 w-6" />
-                    <span className="text-[10px] font-bold tracking-wide">JUMP</span>
-                  </button>
-                </div>
+                {/* Auto-Run Lock Toggle */}
+                <button
+                  type="button"
+                  onClick={handleToggleRunLock}
+                  aria-label={runLocked ? 'Unlock auto-run' : 'Lock auto-run'}
+                  title={runLocked ? 'Unlock run' : 'Lock run'}
+                  className={`btn-lock cursor-pointer flex touch-none items-center justify-center rounded-full border text-xs font-semibold transition-colors ${
+                    runLocked
+                      ? 'border-amber-200 bg-[#e07136] text-white'
+                      : 'border-white/28 bg-[#0f1720]/76 text-white/90 hover:bg-[#1c2834]'
+                  }`}
+                >
+                  <Lock className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                </button>
 
+                {/* Jump Button */}
+                <button
+                  type="button"
+                  onPointerDown={handleJump}
+                  aria-label="Jump"
+                  className="btn-jump cursor-pointer flex touch-none flex-col items-center justify-center rounded-full border-2 border-white/38 bg-[#0f1720]/78 text-white shadow-lg transition-transform active:scale-95"
+                >
+                  <ArrowUp className="h-5 w-5 sm:h-6 sm:w-6" />
+                  <span className="text-[9px] font-bold tracking-wide sm:text-[10px]">JUMP</span>
+                </button>
+
+                {/* Run / Sprint Hold Button */}
                 <button
                   type="button"
                   onPointerDown={handleRunPointerDown}
@@ -988,36 +1100,36 @@ export default function App() {
                     setRunHeld(false);
                     engineRef.current?.setTouchRunHold(false);
                   }}
-                  aria-label="Hold to sprint"
-                  className={`cursor-pointer flex h-24 w-24 touch-none flex-col items-center justify-center rounded-full border-2 font-display text-xl font-bold tracking-wider text-white shadow-lg transition-all duration-100 active:scale-95 ${
+                  aria-label="Hold to run"
+                  className={`btn-sprint cursor-pointer flex touch-none flex-col items-center justify-center rounded-full border-2 font-display text-sm font-bold tracking-wider text-white shadow-lg transition-all duration-100 active:scale-95 sm:text-lg ${
                     sprintActive
                       ? 'border-[#ffe0bf] bg-[#e07136]'
-                      : 'border-white/40 bg-[#0f1720]/76 hover:bg-[#1c2834]'
+                      : 'border-white/42 bg-[#0f1720]/78 hover:bg-[#1c2834]'
                   }`}
                 >
-                  <Zap className="mb-0.5 h-5 w-5" />
-                  <span>SPRINT</span>
+                  <Zap className="mb-0.5 h-4 w-4 sm:h-5 sm:w-5" />
+                  <span>RUN</span>
                 </button>
               </div>
             </div>
           ) : (
             /* --- VEHICLE DRIVING MODE CONTROLS --- */
-            <div className="flex items-end justify-between gap-3 pb-1">
+            <div className="pointer-events-none relative flex w-full items-end justify-between gap-2">
               {/* Left Thumb: Steering Buttons */}
-              <div className="pointer-events-auto flex items-center gap-3">
+              <div className="pointer-events-auto flex shrink-0 items-center gap-2 sm:gap-3">
                 <button
                   type="button"
                   aria-label="Steer left"
                   {...bindDriveHold(setSteerLeftHeld, (v) =>
                     engineRef.current?.setTouchSteerLeft(v),
                   )}
-                  className={`cursor-pointer flex h-20 w-20 touch-none items-center justify-center rounded-2xl border-2 text-white transition-colors active:scale-95 ${
+                  className={`btn-drive cursor-pointer flex touch-none items-center justify-center rounded-2xl border-2 text-white transition-colors active:scale-95 ${
                     steerLeftHeld
                       ? 'border-amber-200 bg-[#e07136]'
                       : 'border-white/35 bg-[#0f1720]/74 hover:bg-[#1c2834]'
                   }`}
                 >
-                  <ChevronLeft className="h-10 w-10" />
+                  <ChevronLeft className="h-8 w-8 sm:h-10 sm:w-10" />
                 </button>
 
                 <button
@@ -1026,20 +1138,20 @@ export default function App() {
                   {...bindDriveHold(setSteerRightHeld, (v) =>
                     engineRef.current?.setTouchSteerRight(v),
                   )}
-                  className={`cursor-pointer flex h-20 w-20 touch-none items-center justify-center rounded-2xl border-2 text-white transition-colors active:scale-95 ${
+                  className={`btn-drive cursor-pointer flex touch-none items-center justify-center rounded-2xl border-2 text-white transition-colors active:scale-95 ${
                     steerRightHeld
                       ? 'border-amber-200 bg-[#e07136]'
                       : 'border-white/35 bg-[#0f1720]/74 hover:bg-[#1c2834]'
                   }`}
                 >
-                  <ChevronRight className="h-10 w-10" />
+                  <ChevronRight className="h-8 w-8 sm:h-10 sm:w-10" />
                 </button>
               </div>
 
               {/* Center: Live Digital Speedometer & Gear Readout */}
-              <div className="flex flex-col items-center gap-2">
-                <div className="flex items-baseline gap-2.5 rounded-lg border border-white/20 bg-[#0d141c]/88 px-5 py-2 shadow-lg">
-                  <span className="font-display text-4xl font-extrabold leading-none tabular-nums text-white sm:text-5xl">
+              <div className="pointer-events-none absolute bottom-[clamp(66px,22dvh,96px)] left-1/2 flex -translate-x-1/2 flex-col items-center gap-1.5 sm:static sm:translate-x-0">
+                <div className="flex items-baseline gap-2 rounded-lg border border-white/20 bg-[#0d141c]/88 px-3.5 py-1.5 shadow-lg sm:gap-2.5 sm:px-5 sm:py-2">
+                  <span className="font-display text-3xl font-extrabold leading-none tabular-nums text-white sm:text-5xl">
                     {hud.speedKmh}
                   </span>
                   <div className="flex flex-col text-left leading-tight">
@@ -1051,7 +1163,7 @@ export default function App() {
                     </span>
                   </div>
                 </div>
-                <span className="hidden lg:block text-[11px] text-white/80">
+                <span className="menu-hints-desktop hidden lg:block text-[11px] text-white/80 whitespace-nowrap">
                   W / ↑ Gas · S / ↓ Brake &amp; Reverse · A/D Steer · F Exit
                 </span>
               </div>
@@ -1068,21 +1180,21 @@ export default function App() {
                   <span className="ml-0.5 rounded bg-white/15 px-1 text-[10px]">F</span>
                 </button>
 
-                <div className="flex items-end gap-2.5">
+                <div className="flex items-end gap-2 sm:gap-2.5">
                   <button
                     type="button"
                     aria-label="Brake or reverse"
                     {...bindDriveHold(setBrakeHeld, (v) =>
                       engineRef.current?.setTouchBrake(v),
                     )}
-                    className={`cursor-pointer flex h-20 w-18 touch-none flex-col items-center justify-center rounded-xl border-2 font-display text-lg font-bold tracking-wider text-white transition-colors active:scale-95 ${
+                    className={`btn-drive cursor-pointer flex touch-none flex-col items-center justify-center rounded-xl border-2 font-display text-base font-bold tracking-wider text-white transition-colors active:scale-95 sm:text-lg ${
                       brakeHeld
                         ? 'border-red-200 bg-[#c93832]'
                         : 'border-white/35 bg-[#0f1720]/76 hover:bg-[#1c2834]'
                     }`}
                   >
                     <span>REV</span>
-                    <span className="font-sans text-[10px] font-medium text-white/75">BRAKE</span>
+                    <span className="font-sans text-[9px] font-medium text-white/75 sm:text-[10px]">BRAKE</span>
                   </button>
 
                   <button
@@ -1091,14 +1203,14 @@ export default function App() {
                     {...bindDriveHold(setGasHeld, (v) =>
                       engineRef.current?.setTouchThrottle(v),
                     )}
-                    className={`cursor-pointer flex h-24 w-20 touch-none flex-col items-center justify-center rounded-xl border-2 font-display text-xl font-bold tracking-wider text-white transition-colors active:scale-95 ${
+                    className={`btn-gas cursor-pointer flex touch-none flex-col items-center justify-center rounded-xl border-2 font-display text-lg font-bold tracking-wider text-white transition-colors active:scale-95 sm:text-xl ${
                       gasHeld
                         ? 'border-amber-100 bg-[#e07136]'
                         : 'border-amber-300/60 bg-[#0f1720]/78 hover:bg-[#1c2834]'
                     }`}
                   >
                     <span>GAS</span>
-                    <span className="font-sans text-[10px] font-medium text-amber-200">GO</span>
+                    <span className="font-sans text-[9px] font-medium text-amber-200 sm:text-[10px]">GO</span>
                   </button>
                 </div>
               </div>
@@ -1226,6 +1338,7 @@ export default function App() {
               cameraDistance={hud.cameraDistance}
               settings={settings}
               hasActiveMission={hud.mission.phase === 'active'}
+              isFullscreen={isFullscreen}
               onResume={() => setPaused(false)}
               onOpenMissions={() => {
                 setPaused(false);
@@ -1244,6 +1357,7 @@ export default function App() {
               onCycleTimeOfDay={handleCycleTimeOfDay}
               onToggleAutoDayNight={handleToggleAutoDayNight}
               onToggleMute={handleToggleMute}
+              onToggleFullscreen={handleToggleFullscreen}
               onChangeSettings={setSettings}
               onZoomStep={handleZoomStep}
               onZoomSlider={(distance) => {

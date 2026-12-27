@@ -88,7 +88,11 @@ export class InputManager {
   private readonly onPointerDown = (e: PointerEvent): void => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    this.lookTarget?.setPointerCapture?.(e.pointerId);
+    try {
+      this.lookTarget?.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Some Android WebView builds throw if the pointer is already released
+    }
 
     if (this.activePointers.size === 2) {
       this.lastPinchDistance = this.computePinchDistance();
@@ -124,7 +128,11 @@ export class InputManager {
   private readonly onPointerUp = (e: PointerEvent): void => {
     if (!this.activePointers.has(e.pointerId)) return;
     this.activePointers.delete(e.pointerId);
-    this.lookTarget?.releasePointerCapture?.(e.pointerId);
+    try {
+      this.lookTarget?.releasePointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore already-released pointer errors
+    }
 
     if (this.activePointers.size < 2) {
       this.lastPinchDistance = null;

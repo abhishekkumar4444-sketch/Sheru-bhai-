@@ -197,7 +197,16 @@ export class SheruGameEngine {
 
   private readonly idleVehicleInput = { throttle: 0, brake: 0, steer: 0 };
 
+  private resizeObserver: ResizeObserver | null = null;
+  private resizeTimers: number[] = [];
+
   private readonly onResizeBound = (): void => this.handleResize();
+  private readonly onOrientationChangeBound = (): void => {
+    this.handleResize();
+    this.clearResizeTimers();
+    this.resizeTimers.push(window.setTimeout(() => this.handleResize(), 120));
+    this.resizeTimers.push(window.setTimeout(() => this.handleResize(), 320));
+  };
   private readonly onVisibilityChangeBound = (): void => {
     this.setBackgroundPaused(document.hidden);
   };
@@ -350,6 +359,12 @@ export class SheruGameEngine {
     }
 
     window.addEventListener('resize', this.onResizeBound);
+    window.addEventListener('orientationchange', this.onOrientationChangeBound);
+    window.visualViewport?.addEventListener('resize', this.onResizeBound);
+    if (typeof ResizeObserver === 'function') {
+      this.resizeObserver = new ResizeObserver(() => this.handleResize());
+      this.resizeObserver.observe(this.host);
+    }
     document.addEventListener('visibilitychange', this.onVisibilityChangeBound);
     window.addEventListener('pagehide', this.onPageHideBound);
     window.addEventListener('pageshow', this.onPageShowBound);
@@ -826,13 +841,31 @@ export class SheruGameEngine {
     return best;
   }
 
+  private clearResizeTimers(): void {
+    for (let i = 0; i < this.resizeTimers.length; i++) {
+      window.clearTimeout(this.resizeTimers[i]);
+    }
+    this.resizeTimers = [];
+  }
+
   private handleResize(): void {
     if (this.disposed) return;
-    const width = Math.max(1, this.host.clientWidth);
-    const height = Math.max(1, this.host.clientHeight);
+    const rect = this.host.getBoundingClientRect();
+    const vv = window.visualViewport;
+    const width = Math.max(
+      1,
+      Math.round(rect.width > 0 ? rect.width : vv?.width || window.innerWidth || 1),
+    );
+    const height = Math.max(
+      1,
+      Math.round(rect.height > 0 ? rect.height : vv?.height || window.innerHeight || 1),
+    );
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
+    if (!this.isLoopSuspended() && !this.paused) {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   private publishHud(isMoving: boolean, isRunning: boolean): void {
@@ -1306,7 +1339,12 @@ export class SheruGameEngine {
   public dispose(): void {
     this.disposed = true;
     this.cancelScheduledFrame();
+    this.clearResizeTimers();
     window.removeEventListener('resize', this.onResizeBound);
+    window.removeEventListener('orientationchange', this.onOrientationChangeBound);
+    window.visualViewport?.removeEventListener('resize', this.onResizeBound);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     document.removeEventListener('visibilitychange', this.onVisibilityChangeBound);
     window.removeEventListener('pagehide', this.onPageHideBound);
     window.removeEventListener('pageshow', this.onPageShowBound);
