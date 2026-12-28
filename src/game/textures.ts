@@ -696,6 +696,7 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     medical: createSignTexture('CITY MEDICAL', 'PHARMACY · 24 HRS', '#f2f5f4', '#165a4a', '#23947a', maxAnisotropy),
     bakery: createSignTexture('ROYAL BAKERY', 'FRESH BREAD & CAKES', '#4a2b20', '#fff0d9', '#f0a94f', maxAnisotropy),
     garage: createSignTexture('BHAI GARAGE', 'REPAIRS & SERVICE', '#222831', '#f1f5f9', '#f08a24', maxAnisotropy),
+    mechanic: createSignTexture('MECHANIC BAY', 'REPAIR · WASH · SERVICE', '#0f2933', '#e0f7fa', '#22d3ee', maxAnisotropy),
     chowk: createSignTexture('SHERU CHOWK', 'OLD CITY DISTRICT', '#1f2933', '#f8edd8', '#e59a32', maxAnisotropy),
     park: createSignTexture('CITY PARK', 'GARDENS · FOUNTAIN · WALK', '#1d3a24', '#f2f7ef', '#86cf6b', maxAnisotropy),
     safehouse: createSignTexture('SAFE HOUSE', "SHERU BHAI'S VILLA", '#1c2026', '#f9efd6', '#e0b048', maxAnisotropy),

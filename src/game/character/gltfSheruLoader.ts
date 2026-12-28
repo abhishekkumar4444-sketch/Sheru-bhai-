@@ -1,5 +1,11 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import {
+  tryLoadModularClothingGlb,
+  type ModularAttachmentHandle,
+} from '../customization/clothingLoader';
+import type { BaseMeshGroupKey, ClothingAttachSlot } from '../customization/customizationCatalog';
+import type { ResolvedCustomizationLoadout } from '../customization/CustomizationManager';
 import type { OutfitPalette } from '../types';
 import type { CharacterAnimState } from './animator';
 
@@ -26,6 +32,9 @@ const CLIP_PATTERNS: Record<ExtendedClipKey, RegExp[]> = {
   walk: [/walk/i, /stroll/i, /jog/i],
   run: [/run/i, /sprint/i, /fast/i],
   jump: [/jump/i, /leap/i, /air/i, /fall/i],
+  sit: [/sit/i, /seat/i, /sofa/i, /chair/i],
+  sleep: [/sleep/i, /rest/i, /lie/i, /nap/i, /bed/i],
+  eat: [/eat/i, /drink/i, /food/i, /bite/i],
   ride: [/ride/i, /bike/i, /motor/i, /drive/i, /sit/i, /seat/i],
 };
 
@@ -50,6 +59,7 @@ export interface GltfSheruCharacter {
   ) => { stepEvent: boolean };
   applyRidingPose: (dt: number) => void;
   applyOutfit: (palette: OutfitPalette) => void;
+  applyCustomization: (loadout: ResolvedCustomizationLoadout, maxAnisotropy?: number) => void;
   dispose: () => void;
 }
 
@@ -168,7 +178,22 @@ function buildCharacterFromGltf(
   const disposableGeos: THREE.BufferGeometry[] = [];
   const disposableTextures = new Set<THREE.Texture>();
 
+  let hostSkeleton: THREE.Skeleton | null = null;
+  const namedBones: Partial<Record<ClothingAttachSlot, THREE.Object3D>> = {};
+  const hideableMeshes: Partial<Record<BaseMeshGroupKey, THREE.Object3D[]>> = {};
+
   model.traverse((obj) => {
+    const lowerName = (obj.name || '').toLowerCase();
+    if (!namedBones.chest && /(spine2|upperchest|chest|torso)/.test(lowerName)) {
+      namedBones.chest = obj;
+    } else if (!namedBones.head && /(^head$|head_bone|mixamorighead)/.test(lowerName)) {
+      namedBones.head = obj;
+    } else if (!namedBones.chain && /(neck|collar)/.test(lowerName)) {
+      namedBones.chain = obj;
+    } else if (!namedBones.pelvis && /(hips|pelvis|root)/.test(lowerName)) {
+      namedBones.pelvis = obj;
+    }
+
     if ((obj as THREE.Mesh).isMesh) {
       const mesh = obj as THREE.Mesh;
       mesh.castShadow = true;
@@ -176,8 +201,21 @@ function buildCharacterFromGltf(
       if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) {
         // Avoid accidental disappearance when bones animate away from bind-pose bounds
         mesh.frustumCulled = false;
+        if (!hostSkeleton) {
+          hostSkeleton = (mesh as THREE.SkinnedMesh).skeleton;
+        }
       }
       if (mesh.geometry) disposableGeos.push(mesh.geometry);
+
+      if (/(jacket|blazer|coat)/.test(lowerName)) {
+        (hideableMeshes.suit_jacket ??= []).push(mesh);
+      } else if (/(vest|waistcoat)/.test(lowerName)) {
+        (hideableMeshes.waistcoat ??= []).push(mesh);
+      } else if (/(lapel)/.test(lowerName)) {
+        (hideableMeshes.lapels ??= []).push(mesh);
+      } else if (/(chain|necklace)/.test(lowerName)) {
+        (hideableMeshes.chain ??= []).push(mesh);
+      }
 
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       mats.forEach((m) => {
@@ -240,17 +278,27 @@ function buildCharacterFromGltf(
   let activeKey: ExtendedClipKey | null = null;
   let stepPhase = 0;
   let lastStepSign = 1;
+  let activeAttachments: ModularAttachmentHandle[] = [];
+  let attachmentToken = 0;
+  let isDisposed = false;
+
+  const clearAttachments = () => {
+    activeAttachments.forEach((h) => h.dispose());
+    activeAttachments = [];
+  };
 
   const transitionTo = (nextKey: ExtendedClipKey, fadeDuration: number): void => {
     const resolvedKey = actions[nextKey]
       ? nextKey
       : nextKey === 'run' && actions.walk
         ? 'walk'
-        : nextKey === 'ride' && actions.idle
-          ? 'idle'
-          : actions.idle
+        : nextKey === 'ride' && actions.sit
+          ? 'sit'
+          : (nextKey === 'ride' || nextKey === 'sit' || nextKey === 'sleep') && actions.idle
             ? 'idle'
-            : null;
+            : actions.idle
+              ? 'idle'
+              : null;
 
     if (!resolvedKey || resolvedKey === activeKey) return;
 
@@ -314,6 +362,8 @@ function buildCharacterFromGltf(
 
     applyOutfit: (palette) => {
       // Only tints materials that expose recognizable garment names; leaves skin/face/hair untouched
+      Object.values(hideableMeshes).forEach((list) => list?.forEach((m) => { m.visible = true; }));
+      clearAttachments();
       slots.shirt.forEach((m) => m.color.setHex(palette.shirtHex));
       slots.pants.forEach((m) => m.color.setHex(palette.pantsHex));
       slots.gold.forEach((m) => m.color.setHex(palette.goldHex));
@@ -321,7 +371,42 @@ function buildCharacterFromGltf(
       slots.glasses.forEach((m) => m.color.setHex(palette.glassesHex));
     },
 
+    applyCustomization: (loadout, aniso = maxAnisotropy) => {
+      slots.shirt.forEach((m) => m.color.setHex(loadout.jacketHex));
+      slots.pants.forEach((m) => m.color.setHex(loadout.pantsHex));
+      slots.gold.forEach((m) => m.color.setHex(loadout.goldHex));
+      slots.shoes.forEach((m) => m.color.setHex(loadout.shoeHex));
+      slots.glasses.forEach((m) => m.color.setHex(loadout.glassesHex));
+
+      Object.values(hideableMeshes).forEach((list) => list?.forEach((m) => { m.visible = true; }));
+      loadout.hiddenBaseMeshes.forEach((key) => {
+        hideableMeshes[key]?.forEach((m) => {
+          m.visible = false;
+        });
+      });
+
+      const token = ++attachmentToken;
+      clearAttachments();
+      loadout.attachments.forEach(({ item, colorHex }) => {
+        if (!item.glbPath || !item.attachSlot) return;
+        const anchor = namedBones[item.attachSlot] ?? model;
+        void tryLoadModularClothingGlb(item.glbPath, anchor, hostSkeleton, colorHex, aniso).then(
+          (handle) => {
+            if (!handle) return;
+            if (isDisposed || token !== attachmentToken) {
+              handle.dispose();
+              return;
+            }
+            activeAttachments.push(handle);
+          },
+        );
+      });
+    },
+
     dispose: () => {
+      isDisposed = true;
+      attachmentToken++;
+      clearAttachments();
       mixer.stopAllAction();
       mixer.uncacheRoot(model);
       disposableGeos.forEach((g) => g.dispose());

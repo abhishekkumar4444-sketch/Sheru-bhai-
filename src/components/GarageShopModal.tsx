@@ -21,6 +21,7 @@ interface GarageShopModalProps {
   onRepairVehicle: (id: string) => ShopTransactionResult;
   onBuyOutfit: (id: string) => ShopTransactionResult;
   onSelectOutfit: (id: string) => ShopTransactionResult;
+  onOpenCustomization?: () => void;
   onClose: () => void;
 }
 
@@ -51,6 +52,7 @@ export function GarageShopModal({
   onRepairVehicle,
   onBuyOutfit,
   onSelectOutfit,
+  onOpenCustomization,
   onClose,
 }: GarageShopModalProps) {
   const [tab, setTab] = useState<ShopTab>(initialTab);
@@ -196,9 +198,12 @@ export function GarageShopModal({
                     ? economy.selectedCarId === v.id
                     : economy.selectedBikeId === v.id;
                 const hp = economy.vehicleHealth[v.id] ?? 100;
+                const fuelPct = economy.vehicleFuel[v.id] ?? 100;
                 const repairCost = getRepairCost(v.id);
                 const hpColor =
                   hp >= 75 ? 'bg-emerald-400' : hp >= 40 ? 'bg-amber-400' : 'bg-red-500';
+                const fuelBarColor =
+                  fuelPct <= 20 ? 'bg-red-500' : fuelPct <= 45 ? 'bg-amber-400' : 'bg-sky-400';
 
                 return (
                   <div
@@ -237,17 +242,33 @@ export function GarageShopModal({
                       </div>
                     </div>
 
-                    {/* Durability Bar */}
-                    <div>
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-white/70">Condition</span>
-                        <span className="font-bold tabular-nums text-white">{hp}%</span>
+                    {/* Durability & Fuel Bars */}
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-white/70">Health</span>
+                          <span className="font-bold tabular-nums text-white">{hp}%</span>
+                        </div>
+                        <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-white/12">
+                          <div
+                            className={`h-full transition-[width] duration-200 ${hpColor}`}
+                            style={{ width: `${hp}%` }}
+                          />
+                        </div>
                       </div>
-                      <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-white/12">
-                        <div
-                          className={`h-full transition-[width] duration-200 ${hpColor}`}
-                          style={{ width: `${hp}%` }}
-                        />
+                      <div>
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-white/70">Fuel</span>
+                          <span className={`font-bold tabular-nums ${fuelPct <= 20 ? 'text-red-300' : 'text-white'}`}>
+                            {fuelPct}%
+                          </span>
+                        </div>
+                        <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-white/12">
+                          <div
+                            className={`h-full transition-[width] duration-200 ${fuelBarColor}`}
+                            style={{ width: `${fuelPct}%` }}
+                          />
+                        </div>
                       </div>
                     </div>
 
@@ -402,7 +423,33 @@ export function GarageShopModal({
 
           {/* --- CHARACTER OUTFIT SHOP TAB --- */}
           {tab === 'outfits' && (
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="flex flex-col gap-2.5">
+              {onOpenCustomization && (
+                <button
+                  type="button"
+                  onClick={onOpenCustomization}
+                  className="cursor-pointer flex w-full items-center justify-between gap-3 rounded-lg border border-amber-300/60 bg-gradient-to-r from-[#e07136]/35 via-pink-600/25 to-amber-500/20 px-3.5 py-2.5 text-left transition-colors hover:border-amber-200 hover:from-[#e07136]/50"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#e07136] text-white shadow">
+                      <Shirt className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-extrabold tracking-wide text-amber-100 sm:text-sm">
+                        OPEN 3D CHARACTER CUSTOMIZATION
+                      </div>
+                      <div className="text-[10px] text-white/75">
+                        Customize shirts, hoodies, pants, shoes, sunglasses, chains, mane &amp; colors with live 3D spin
+                      </div>
+                    </div>
+                  </div>
+                  <span className="shrink-0 rounded-md bg-amber-400 px-3 py-1.5 text-[11px] font-extrabold text-slate-950">
+                    Customize
+                  </span>
+                </button>
+              )}
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
               {OUTFIT_CATALOG.map((outfit) => {
                 const owned = economy.ownedOutfitIds.includes(outfit.id);
                 const equipped = economy.selectedOutfitId === outfit.id;
@@ -480,6 +527,7 @@ export function GarageShopModal({
                   </div>
                 );
               })}
+              </div>
             </div>
           )}
         </div>

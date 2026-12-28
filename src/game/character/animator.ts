@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { SheruCharacterRig } from './sheruModel';
 
-export type CharacterAnimState = 'idle' | 'walk' | 'run' | 'jump';
+export type CharacterAnimState = 'idle' | 'walk' | 'run' | 'jump' | 'sit' | 'sleep' | 'eat';
 
 export interface AnimatorInput {
   dt: number;
@@ -11,11 +11,13 @@ export interface AnimatorInput {
   isGrounded: boolean;
   velocityY: number;
   justLanded: boolean;
+  poseOverride?: 'sit' | 'sleep' | null;
+  isEating?: boolean;
 }
 
 /**
  * Reusable procedural animation state machine with smooth exponential cross-fading
- * across Idle, Walking, Running, and Jumping states (zero snapping).
+ * across Idle, Walking, Running, Jumping, Sitting, and Sleeping states (zero snapping).
  */
 export class CharacterAnimator {
   public state: CharacterAnimState = 'idle';
@@ -25,12 +27,15 @@ export class CharacterAnimator {
   private lastStepSign = 1;
   private landSquash = 0;
 
-  // Target joint pose values evaluated each tick and damped smoothly onto the rig
   public update(rig: SheruCharacterRig, input: AnimatorInput): { stepEvent: boolean } {
-    const { dt, isMoving, isRunning, isGrounded, velocityY, justLanded } = input;
+    const { dt, isMoving, isRunning, isGrounded, velocityY, justLanded, poseOverride } = input;
 
     // 1. Resolve logical animation state
-    if (!isGrounded) {
+    if (poseOverride === 'sleep') {
+      this.state = 'sleep';
+    } else if (poseOverride === 'sit') {
+      this.state = 'sit';
+    } else if (!isGrounded) {
       this.state = 'jump';
     } else if (isMoving && isRunning) {
       this.state = 'run';
@@ -40,7 +45,7 @@ export class CharacterAnimator {
       this.state = 'idle';
     }
 
-    if (justLanded) {
+    if (justLanded && !poseOverride) {
       this.landSquash = 0.16;
     } else {
       this.landSquash = THREE.MathUtils.damp(this.landSquash, 0, 12, dt);
@@ -56,6 +61,8 @@ export class CharacterAnimator {
     let headPitchX = 0;
     let headTurnY = 0;
     let chainBounceX = 0;
+    let tailYawY = 0;
+    let tailPitchX = 0;
 
     let lArmX = 0;
     let rArmX = 0;
@@ -72,7 +79,50 @@ export class CharacterAnimator {
     let blendRate = 12;
     let stepEvent = false;
 
-    if (this.state === 'idle') {
+    if (this.state === 'sleep') {
+      this.idleTime += dt;
+      const breathe = Math.sin(this.idleTime * 1.15);
+      // Lying flat on back atop the mattress with gentle slow breathing
+      bodyY = 0.22;
+      bodyLeanX = -Math.PI / 2;
+      chestScaleY = 1 + breathe * 0.024;
+      headPitchX = 0.06;
+      headTurnY = 0.14 + Math.sin(this.idleTime * 0.35) * 0.05;
+      lArmX = -0.12;
+      rArmX = -0.12;
+      lArmZ = 0.24;
+      rArmZ = -0.24;
+      lElbowX = -0.35;
+      rElbowX = -0.35;
+      lLegX = -0.04;
+      rLegX = -0.08;
+      lKneeX = 0.08;
+      rKneeX = 0.12;
+      tailYawY = Math.sin(this.idleTime * 0.7) * 0.14;
+      tailPitchX = -0.18;
+      blendRate = 9;
+    } else if (this.state === 'sit') {
+      this.idleTime += dt;
+      const breathe = Math.sin(this.idleTime * 1.45);
+      bodyY = -0.34 + breathe * 0.008;
+      bodyLeanX = -0.06;
+      chestScaleY = 1 + breathe * 0.014;
+      headTurnY = Math.sin(this.idleTime * 0.55) * 0.12;
+      headPitchX = 0.04;
+      lArmX = -0.52;
+      rArmX = -0.52;
+      lArmZ = 0.16;
+      rArmZ = -0.16;
+      lElbowX = -0.58;
+      rElbowX = -0.58;
+      lLegX = -1.48;
+      rLegX = -1.48;
+      lKneeX = 1.46;
+      rKneeX = 1.46;
+      tailYawY = Math.sin(this.idleTime * 1.2) * 0.22;
+      tailPitchX = -0.12;
+      blendRate = 10;
+    } else if (this.state === 'idle') {
       this.idleTime += dt;
       const breathe = Math.sin(this.idleTime * 1.9);
       const sway = Math.sin(this.idleTime * 0.65);
@@ -84,13 +134,14 @@ export class CharacterAnimator {
       chestTwistY = -sway * 0.025;
       headTurnY = subtleLook;
       headPitchX = -breathe * 0.015;
-      // Natural relaxed adult standing posture
       lArmZ = 0.095 + breathe * 0.012;
       rArmZ = -0.095 - breathe * 0.012;
       lElbowX = -0.18;
       rElbowX = -0.18;
       lArmX = breathe * 0.02;
       rArmX = -breathe * 0.02;
+      tailYawY = Math.sin(this.idleTime * 1.55) * 0.22;
+      tailPitchX = breathe * 0.04;
       blendRate = 8;
     } else if (this.state === 'walk') {
       this.phase += dt * 7.8;
@@ -115,6 +166,8 @@ export class CharacterAnimator {
       rArmZ = -0.08;
       lElbowX = -0.22 - Math.max(0, -s) * 0.3;
       rElbowX = -0.22 - Math.max(0, s) * 0.3;
+      tailYawY = -s * 0.26;
+      tailPitchX = 0.08;
 
       const sign = s >= 0 ? 1 : -1;
       if (sign !== this.lastStepSign) {
@@ -146,6 +199,8 @@ export class CharacterAnimator {
       rArmZ = -0.11;
       lElbowX = -1.08 - Math.max(0, -s) * 0.22;
       rElbowX = -1.08 - Math.max(0, s) * 0.22;
+      tailYawY = -s * 0.34;
+      tailPitchX = 0.22;
 
       const sign = s >= 0 ? 1 : -1;
       if (sign !== this.lastStepSign) {
@@ -170,7 +225,18 @@ export class CharacterAnimator {
       rArmZ = rising ? -0.3 : -0.4;
       lElbowX = -0.52;
       rElbowX = -0.52;
+      tailPitchX = rising ? -0.25 : 0.3;
       blendRate = 11;
+    }
+
+    // Gentle short eating overlay (raises right paw toward lion muzzle with a 2-bite bob)
+    if (input.isEating && this.state !== 'sleep') {
+      this.idleTime += dt;
+      const chew = Math.sin(this.idleTime * 9.5);
+      rArmX = -1.18 + chew * 0.14;
+      rArmZ = -0.26;
+      rElbowX = -1.32 + chew * 0.18;
+      headPitchX += 0.12 - chew * 0.06;
     }
 
     const squashFactor = 1 - this.landSquash;
@@ -195,6 +261,9 @@ export class CharacterAnimator {
     rig.head.rotation.x = THREE.MathUtils.damp(rig.head.rotation.x, headPitchX, blendRate, dt);
     rig.head.rotation.y = THREE.MathUtils.damp(rig.head.rotation.y, headTurnY, 7, dt);
     rig.chainGroup.rotation.x = THREE.MathUtils.damp(rig.chainGroup.rotation.x, chainBounceX, 12, dt);
+
+    rig.tail.rotation.y = THREE.MathUtils.damp(rig.tail.rotation.y, tailYawY, 9, dt);
+    rig.tail.rotation.x = THREE.MathUtils.damp(rig.tail.rotation.x, tailPitchX, 9, dt);
 
     rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, lArmX, blendRate, dt);
     rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, rArmX, blendRate, dt);
@@ -226,6 +295,8 @@ export class CharacterAnimator {
     rig.head.rotation.x = THREE.MathUtils.damp(rig.head.rotation.x, -0.19, rate, dt);
     rig.head.rotation.y = THREE.MathUtils.damp(rig.head.rotation.y, steerAngle * 0.42, rate, dt);
     rig.chainGroup.rotation.x = THREE.MathUtils.damp(rig.chainGroup.rotation.x, 0.1, rate, dt);
+    rig.tail.rotation.x = THREE.MathUtils.damp(rig.tail.rotation.x, 0.2, rate, dt);
+    rig.tail.rotation.y = THREE.MathUtils.damp(rig.tail.rotation.y, steerAngle * 0.25, rate, dt);
 
     rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, -1.06, rate, dt);
     rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, -1.06, rate, dt);

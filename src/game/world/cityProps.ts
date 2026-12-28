@@ -168,7 +168,22 @@ export function buildCityParkSection(ctx: SectionBuilderContext): THREE.Group {
   // Central stone water fountain
   const stoneMat = ctx.trackMat(new THREE.MeshStandardMaterial({ color: 0xd0c4ae, roughness: 0.8 }));
   const waterMat = ctx.trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x3b8eb8, roughness: 0.18, metalness: 0.2 }),
+    new THREE.MeshPhysicalMaterial({
+      color: 0x227ca3,
+      roughness: 0.08,
+      metalness: 0.14,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.06,
+      envMapIntensity: 1.85,
+    }),
+  );
+  const rippleMat = ctx.trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xcbeeff,
+      transparent: true,
+      opacity: 0.36,
+      depthWrite: false,
+    }),
   );
 
   const basinOuter = new THREE.Mesh(ctx.trackGeo(new THREE.CylinderGeometry(4.1, 4.4, 0.72, 16)), stoneMat);
@@ -177,9 +192,16 @@ export function buildCityParkSection(ctx: SectionBuilderContext): THREE.Group {
   basinOuter.receiveShadow = true;
   group.add(basinOuter);
 
-  const waterDisk = new THREE.Mesh(ctx.trackGeo(new THREE.CylinderGeometry(3.65, 3.65, 0.12, 16)), waterMat);
+  const waterDisk = new THREE.Mesh(ctx.trackGeo(new THREE.CylinderGeometry(3.65, 3.65, 0.12, 20)), waterMat);
   waterDisk.position.set(cx, 0.68, cz);
   group.add(waterDisk);
+
+  [1.35, 2.35, 3.15].forEach((radius) => {
+    const ripple = new THREE.Mesh(ctx.trackGeo(new THREE.RingGeometry(radius, radius + 0.08, 24)), rippleMat);
+    ripple.rotation.x = -Math.PI / 2;
+    ripple.position.set(cx, 0.752, cz);
+    group.add(ripple);
+  });
 
   const spire = new THREE.Mesh(ctx.trackGeo(new THREE.CylinderGeometry(0.45, 0.75, 2.3, 10)), stoneMat);
   spire.position.set(cx, 1.5, cz);
@@ -445,27 +467,101 @@ export function buildPetrolStationSection(ctx: SectionBuilderContext): THREE.Gro
     });
   });
 
-  // Two fuel pump islands
+  // Two fuel pump islands with hoses, nozzles, bollards & glowing toppers
   const pumpMat = ctx.trackMat(new THREE.MeshStandardMaterial({ color: 0xe68a2e, roughness: 0.42 }));
+  const hoseMat = ctx.trackMat(new THREE.MeshStandardMaterial({ color: 0x161a1e, roughness: 0.82 }));
+  const nozzleGreenMat = ctx.trackMat(new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.35 }));
+  const yellowStripeMat = ctx.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      roughness: 0.72,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    }),
+  );
+  const canopyLightMat = ctx.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xfff8e6,
+      emissive: 0xfff2cc,
+      emissiveIntensity: 0.7,
+      roughness: 0.2,
+    }),
+  );
+  ctx.emissiveNightMats.push(canopyLightMat);
   const pumpScreenMat = ctx.trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x1a2632,
       emissive: 0x55d8c8,
-      emissiveIntensity: 0.28,
+      emissiveIntensity: 0.38,
       roughness: 0.22,
     }),
   );
   ctx.emissiveNightMats.push(pumpScreenMat);
 
+  // Under-canopy LED lighting strips
+  const ledStripGeo = ctx.trackGeo(new THREE.BoxGeometry(16, 0.14, 0.42));
+  [-3.8, 0, 3.8].forEach((oz) => {
+    const strip = new THREE.Mesh(ledStripGeo, canopyLightMat);
+    strip.position.set(cx - 3, 5.5, cz + oz);
+    group.add(strip);
+  });
+
+  // Drive-in bay parking guide stripes flanking the fuel islands
+  const laneGeo = ctx.trackGeo(new THREE.BoxGeometry(0.22, 0.04, 10.6));
+  [-9.5, -2.9, 3.1].forEach((ox) => {
+    const lane = new THREE.Mesh(laneGeo, yellowStripeMat);
+    lane.position.set(cx + ox, 0.09, cz);
+    group.add(lane);
+  });
+
+  // Tall glowing roadside petrol price pylon totem facing West road
+  const pylonBody = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(1.1, 6.6, 2.2)), canopyRedMat);
+  pylonBody.position.set(cx - 14.8, 3.3, cz - 13.5);
+  pylonBody.castShadow = true;
+  const pylonGlow = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(1.18, 1.8, 1.8)), pumpScreenMat);
+  pylonGlow.position.set(cx - 14.8, 4.9, cz - 13.5);
+  const pylonTop = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(1.22, 0.9, 2.0)), yellowStripeMat);
+  pylonTop.position.set(cx - 14.8, 6.1, cz - 13.5);
+  group.add(pylonBody, pylonGlow, pylonTop);
+  ctx.colliders.push({
+    id: 'petrol_pylon',
+    minX: cx - 15.5,
+    maxX: cx - 14.1,
+    minZ: cz - 14.7,
+    maxZ: cz - 12.3,
+    maxY: 6.8,
+    kind: 'prop',
+  });
+
+  const hoseCurveL = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.48, 1.38, 0.1),
+    new THREE.Vector3(-0.74, 0.92, 0.25),
+    new THREE.Vector3(-0.56, 0.56, 0.34),
+    new THREE.Vector3(-0.46, 1.05, 0.38),
+  ]);
+  const hoseGeo = ctx.trackGeo(new THREE.TubeGeometry(hoseCurveL, 10, 0.032, 6, false));
+  const bollardGeo = ctx.trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 0.85, 8));
+
   [-6, 0].forEach((ox, idx) => {
     const island = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(1.4, 0.24, 5.2)), steelMat);
     island.position.set(cx + ox, 0.12, cz);
-    const pump = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(0.9, 1.9, 1.3)), pumpMat);
+    const pump = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(0.92, 1.92, 1.32)), pumpMat);
     pump.position.set(cx + ox, 1.05, cz);
     pump.castShadow = true;
-    const screen = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(0.96, 0.55, 0.72)), pumpScreenMat);
+    const screen = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(0.98, 0.56, 0.74)), pumpScreenMat);
     screen.position.set(cx + ox, 1.52, cz);
-    group.add(island, pump, screen);
+    const topper = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(1.06, 0.22, 1.44)), canopyRedMat);
+    topper.position.set(cx + ox, 2.08, cz);
+    const hose = new THREE.Mesh(hoseGeo, hoseMat);
+    hose.position.set(cx + ox, 0, cz);
+    const nozzle = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(0.12, 0.22, 0.16)), nozzleGreenMat);
+    nozzle.position.set(cx + ox - 0.5, 1.05, cz + 0.38);
+    const bNorth = new THREE.Mesh(bollardGeo, yellowStripeMat);
+    bNorth.position.set(cx + ox, 0.52, cz - 2.35);
+    const bSouth = new THREE.Mesh(bollardGeo, yellowStripeMat);
+    bSouth.position.set(cx + ox, 0.52, cz + 2.35);
+    group.add(island, pump, screen, topper, hose, nozzle, bNorth, bSouth);
 
     ctx.colliders.push({
       id: `petrol_pump_${idx}`,
@@ -501,7 +597,7 @@ export function buildPetrolStationSection(ctx: SectionBuilderContext): THREE.Gro
 }
 
 /**
- * 5. Vehicle Garage (SE Outer Block: x 81, z 81)
+ * 5. Vehicle Garage + Drive-In Mechanic Repair & Wash Bay (SE Outer Block: x 81, z 81)
  */
 export function buildGarageSection(ctx: SectionBuilderContext): THREE.Group {
   const group = new THREE.Group();
@@ -513,15 +609,26 @@ export function buildGarageSection(ctx: SectionBuilderContext): THREE.Group {
   const hallMat = ctx.trackMat(new THREE.MeshStandardMaterial({ color: 0x5c6a74, roughness: 0.78, metalness: 0.14 }));
   const accentMat = ctx.trackMat(new THREE.MeshStandardMaterial({ color: 0xd97524, roughness: 0.56 }));
   const shutterMat = ctx.trackMat(new THREE.MeshStandardMaterial({ color: 0x2f353b, roughness: 0.52, metalness: 0.55 }));
+  const cyanMat = ctx.trackMat(new THREE.MeshStandardMaterial({ color: 0x06b6d4, roughness: 0.35, metalness: 0.28 }));
+  const toolRedMat = ctx.trackMat(new THREE.MeshStandardMaterial({ color: 0xc2332a, roughness: 0.45, metalness: 0.32 }));
+  const tireMat = ctx.trackMat(new THREE.MeshStandardMaterial({ color: 0x16181c, roughness: 0.88 }));
   const glowBayMat = ctx.trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x26292e,
       emissive: 0xffd27a,
-      emissiveIntensity: 0.16,
+      emissiveIntensity: 0.22,
       roughness: 0.65,
     }),
   );
-  ctx.emissiveNightMats.push(glowBayMat);
+  const serviceGlowMat = ctx.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xecfeff,
+      emissive: 0x22d3ee,
+      emissiveIntensity: 0.68,
+      roughness: 0.2,
+    }),
+  );
+  ctx.emissiveNightMats.push(glowBayMat, serviceGlowMat);
 
   // Main workshop hall
   const hallW = 24;
@@ -554,6 +661,86 @@ export function buildGarageSection(ctx: SectionBuilderContext): THREE.Group {
   sign.position.set(cx, SIDEWALK_HEIGHT + hallH + 1.1, cz - 2.45);
   sign.rotation.y = Math.PI;
   group.add(sign);
+
+  // Dedicated Drive-In Mechanic Repair & Wash Bay on the open NW apron (center 73.5, 73.5)
+  const bayX = 73.5;
+  const bayZ = 73.5;
+  const borderMat = ctx.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x22d3ee,
+      roughness: 0.65,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    }),
+  );
+  const bayFloorMat = ctx.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.85,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    }),
+  );
+  const bayFloor = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(7.2, 0.04, 8.2)), bayFloorMat);
+  bayFloor.position.set(bayX, SIDEWALK_HEIGHT + 0.025, bayZ);
+  group.add(bayFloor);
+
+  // Cyan outline frame strips
+  const sideStripGeo = ctx.trackGeo(new THREE.BoxGeometry(0.24, 0.05, 8.2));
+  const endStripGeo = ctx.trackGeo(new THREE.BoxGeometry(7.2, 0.05, 0.24));
+  const leftLine = new THREE.Mesh(sideStripGeo, borderMat);
+  leftLine.position.set(bayX - 3.5, SIDEWALK_HEIGHT + 0.035, bayZ);
+  const rightLine = new THREE.Mesh(sideStripGeo, borderMat);
+  rightLine.position.set(bayX + 3.5, SIDEWALK_HEIGHT + 0.035, bayZ);
+  const backLine = new THREE.Mesh(endStripGeo, borderMat);
+  backLine.position.set(bayX, SIDEWALK_HEIGHT + 0.035, bayZ + 4.0);
+  group.add(leftLine, rightLine, backLine);
+
+  // Overhead hydraulic service arch framing the bay (wide enough for SUV drive-in)
+  const archPostGeo = ctx.trackGeo(new THREE.BoxGeometry(0.38, 4.3, 0.38));
+  const postL = new THREE.Mesh(archPostGeo, cyanMat);
+  postL.position.set(bayX - 3.5, SIDEWALK_HEIGHT + 2.15, bayZ + 2.6);
+  const postR = new THREE.Mesh(archPostGeo, cyanMat);
+  postR.position.set(bayX + 3.5, SIDEWALK_HEIGHT + 2.15, bayZ + 2.6);
+  const crossBeam = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(7.4, 0.52, 0.56)), shutterMat);
+  crossBeam.position.set(bayX, SIDEWALK_HEIGHT + 4.35, bayZ + 2.6);
+  const lightBar = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(6.4, 0.16, 0.24)), serviceGlowMat);
+  lightBar.position.set(bayX, SIDEWALK_HEIGHT + 4.04, bayZ + 2.6);
+  group.add(postL, postR, crossBeam, lightBar);
+
+  // Mechanic signboard mounted on overhead gantry facing North (-Z road)
+  const mechSignMat = ctx.trackMat(
+    new THREE.MeshStandardMaterial({ map: ctx.textures.signs.mechanic, roughness: 0.4 }),
+  );
+  const mechSign = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(6.4, 1.35, 0.2)), mechSignMat);
+  mechSign.position.set(bayX, SIDEWALK_HEIGHT + 5.2, bayZ + 2.6);
+  mechSign.rotation.y = Math.PI;
+  group.add(mechSign);
+
+  // Red rolling tool cabinet & stacked spare tires cleanly outside parking lane
+  const chest = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(1.15, 1.15, 0.65)), toolRedMat);
+  chest.position.set(bayX - 4.8, SIDEWALK_HEIGHT + 0.58, bayZ + 2.4);
+  chest.castShadow = true;
+  group.add(chest);
+  const tireGeo = ctx.trackGeo(new THREE.TorusGeometry(0.32, 0.14, 8, 14));
+  tireGeo.rotateX(Math.PI / 2);
+  [0, 0.24, 0.48].forEach((ty) => {
+    const t = new THREE.Mesh(tireGeo, tireMat);
+    t.position.set(bayX - 4.8, SIDEWALK_HEIGHT + 0.14 + ty, bayZ + 0.9);
+    group.add(t);
+  });
+
+  ctx.colliders.push({
+    id: 'mechanic_tools',
+    minX: bayX - 5.5,
+    maxX: bayX - 4.1,
+    minZ: bayZ + 0.4,
+    maxZ: bayZ + 2.9,
+    maxY: SIDEWALK_HEIGHT + 1.3,
+    kind: 'prop',
+  });
 
   ctx.colliders.push({
     id: 'garage_hall',

@@ -1,5 +1,7 @@
 import {
   Camera,
+  Cloud,
+  CloudRain,
   Home,
   ListChecks,
   Maximize2,
@@ -16,11 +18,12 @@ import {
   X,
 } from 'lucide-react';
 import { MAX_CAMERA_ZOOM, MIN_CAMERA_ZOOM } from '../game/cameraController';
-import type { ControlSettings, GraphicsQuality, TimeOfDayMode } from '../game/types';
+import type { ControlSettings, GraphicsQuality, TimeOfDayMode, WeatherMode } from '../game/types';
 
 interface PauseModalProps {
   quality: GraphicsQuality;
   timeOfDay: TimeOfDayMode;
+  weather: WeatherMode;
   autoDayNight: boolean;
   muted: boolean;
   cameraDistance: number;
@@ -32,6 +35,7 @@ interface PauseModalProps {
   onRestart: () => void;
   onMainMenu: () => void;
   onSetQuality: (q: GraphicsQuality) => void;
+  onSetWeather: (w: WeatherMode) => void;
   onCycleTimeOfDay: () => void;
   onToggleAutoDayNight: () => void;
   onToggleMute: () => void;
@@ -48,9 +52,16 @@ const QUALITY_OPTIONS: Array<{ value: GraphicsQuality; label: string; hint: stri
   { value: 'high', label: 'High', hint: 'Sharp Shadows' },
 ];
 
+const WEATHER_OPTIONS: Array<{ value: WeatherMode; label: string }> = [
+  { value: 'sunny', label: 'Sunny' },
+  { value: 'cloudy', label: 'Cloudy' },
+  { value: 'rainy', label: 'Rainy' },
+];
+
 export function PauseModal({
   quality,
   timeOfDay,
+  weather,
   autoDayNight,
   muted,
   cameraDistance,
@@ -62,6 +73,7 @@ export function PauseModal({
   onRestart,
   onMainMenu,
   onSetQuality,
+  onSetWeather,
   onCycleTimeOfDay,
   onToggleAutoDayNight,
   onToggleMute,
@@ -194,6 +206,35 @@ export function PauseModal({
                   >
                     <div>{opt.label}</div>
                     <div className="mt-0.5 text-[9px] font-normal opacity-80">{opt.hint}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-200">
+                Weather
+              </div>
+              <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+                {WEATHER_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => onSetWeather(opt.value)}
+                    className={`cursor-pointer flex items-center justify-center gap-1 rounded-md border px-2 py-1.5 text-xs font-semibold transition-colors ${
+                      weather === opt.value
+                        ? 'border-sky-200 bg-sky-600 text-white'
+                        : 'border-white/20 bg-white/8 text-white/85 hover:bg-white/15'
+                    }`}
+                  >
+                    {opt.value === 'sunny' ? (
+                      <Sun className="h-3.5 w-3.5" />
+                    ) : opt.value === 'cloudy' ? (
+                      <Cloud className="h-3.5 w-3.5" />
+                    ) : (
+                      <CloudRain className="h-3.5 w-3.5" />
+                    )}
+                    <span>{opt.label}</span>
                   </button>
                 ))}
               </div>

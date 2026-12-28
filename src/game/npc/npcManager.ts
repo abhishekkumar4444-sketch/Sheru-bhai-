@@ -29,7 +29,7 @@ const NPC_SPECS: NpcSpawnSpec[] = [
   {
     id: 'npc_ramesh',
     area: 'market',
-    palette: { skin: 0xc28a62, shirt: 0xd97724, pants: 0x3b424c, hair: 0x1e1a18 },
+    palette: { skin: 0xc28a62, shirt: 0xd97724, pants: 0x3b424c, hair: 0x1e1a18, hairStyle: 'parted' },
     waypoints: [[-25, -12.6], [-15.5, -12.6]],
     speed: 1.45,
     idleDuration: 3.4,
@@ -37,7 +37,7 @@ const NPC_SPECS: NpcSpawnSpec[] = [
   {
     id: 'npc_sunita',
     area: 'market',
-    palette: { skin: 0xc99268, shirt: 0xb83b5e, pants: 0xf1e7d5, hair: 0x1c1715 },
+    palette: { skin: 0xc99268, shirt: 0xb83b5e, pants: 0xf1e7d5, hair: 0x1c1715, hairStyle: 'bun', scarfColor: 0xf5c882 },
     waypoints: [[-43, -12.6], [-29, -12.6]],
     speed: 1.55,
     idleDuration: 2.5,
@@ -45,7 +45,7 @@ const NPC_SPECS: NpcSpawnSpec[] = [
   {
     id: 'npc_ajay',
     area: 'market',
-    palette: { skin: 0xb87e57, shirt: 0x2a6f97, pants: 0x434a54, hair: 0x1a1715 },
+    palette: { skin: 0xb87e57, shirt: 0x2a6f97, pants: 0x434a54, hair: 0x1a1715, hairStyle: 'cap', hasGlasses: true },
     waypoints: [[-11.6, -14.2], [-11.6, -28.0]],
     speed: 1.6,
     idleDuration: 2.2,
@@ -55,7 +55,7 @@ const NPC_SPECS: NpcSpawnSpec[] = [
   {
     id: 'npc_dadaji',
     area: 'park',
-    palette: { skin: 0xb88460, shirt: 0xe8e2d4, pants: 0xc8bfa8, hair: 0xd8d8dc },
+    palette: { skin: 0xb88460, shirt: 0xe8e2d4, pants: 0xc8bfa8, hair: 0xd8d8dc, hairStyle: 'short', hasGlasses: true },
     waypoints: [[67.2, -81], [74.4, -81]],
     speed: 1.1,
     idleDuration: 3.8,
@@ -63,7 +63,7 @@ const NPC_SPECS: NpcSpawnSpec[] = [
   {
     id: 'npc_priya',
     area: 'park',
-    palette: { skin: 0xcf986f, shirt: 0x2a9d8f, pants: 0x2f3b4a, hair: 0x1b1513 },
+    palette: { skin: 0xcf986f, shirt: 0x2a9d8f, pants: 0x2f3b4a, hair: 0x1b1513, hairStyle: 'ponytail', scarfColor: 0xe8f5f3 },
     waypoints: [[81, -95.5], [81, -87.4]],
     speed: 1.5,
     idleDuration: 2.6,
@@ -71,7 +71,7 @@ const NPC_SPECS: NpcSpawnSpec[] = [
   {
     id: 'npc_rohan',
     area: 'park',
-    palette: { skin: 0xc48a62, shirt: 0xe9c46a, pants: 0x264653, hair: 0x221b17 },
+    palette: { skin: 0xc48a62, shirt: 0xe9c46a, pants: 0x264653, hair: 0x221b17, hairStyle: 'parted', hasGlasses: true },
     waypoints: [[81, -66.5], [81, -74.6]],
     speed: 1.65,
     idleDuration: 2.4,
@@ -81,7 +81,7 @@ const NPC_SPECS: NpcSpawnSpec[] = [
   {
     id: 'npc_sharma',
     area: 'residential',
-    palette: { skin: 0xb8805a, shirt: 0x5c7c99, pants: 0x3f3c38, hair: 0xa4a4a8 },
+    palette: { skin: 0xb8805a, shirt: 0x5c7c99, pants: 0x3f3c38, hair: 0xa4a4a8, hairStyle: 'short' },
     waypoints: [[-94, 65.2], [-68, 65.2]],
     speed: 1.25,
     idleDuration: 3.2,
@@ -89,7 +89,7 @@ const NPC_SPECS: NpcSpawnSpec[] = [
   {
     id: 'npc_anita',
     area: 'residential',
-    palette: { skin: 0xc89167, shirt: 0xd66853, pants: 0xf4efe6, hair: 0x1a1513 },
+    palette: { skin: 0xc89167, shirt: 0xd66853, pants: 0xf4efe6, hair: 0x1a1513, hairStyle: 'bun', scarfColor: 0xf4d35e },
     waypoints: [[-68, 96.8], [-94, 96.8]],
     speed: 1.35,
     idleDuration: 2.8,
@@ -97,7 +97,7 @@ const NPC_SPECS: NpcSpawnSpec[] = [
   {
     id: 'npc_vikram',
     area: 'residential',
-    palette: { skin: 0xb57b54, shirt: 0x4b7f52, pants: 0x2f353d, hair: 0x1c1816 },
+    palette: { skin: 0xb57b54, shirt: 0x4b7f52, pants: 0x2f353d, hair: 0x1c1816, hairStyle: 'parted' },
     waypoints: [[-64.8, 70], [-64.8, 92]],
     speed: 1.5,
     idleDuration: 2.5,
@@ -107,7 +107,7 @@ const NPC_SPECS: NpcSpawnSpec[] = [
   {
     id: 'npc_raju',
     area: 'garage',
-    palette: { skin: 0xb37850, shirt: 0x355c7d, pants: 0x232a33, hair: 0x191513 },
+    palette: { skin: 0xb37850, shirt: 0x355c7d, pants: 0x232a33, hair: 0x191513, hairStyle: 'cap' },
     waypoints: [[77.2, 76.2], [84.8, 76.2]],
     speed: 1.3,
     idleDuration: 3.6,
@@ -117,7 +117,7 @@ const NPC_SPECS: NpcSpawnSpec[] = [
   {
     id: 'npc_munna',
     area: 'chowk',
-    palette: { skin: 0xbc8258, shirt: 0xc84b31, pants: 0x2c343e, hair: 0x181513 },
+    palette: { skin: 0xbc8258, shirt: 0xc84b31, pants: 0x2c343e, hair: 0x181513, hairStyle: 'short', hasGlasses: true },
     waypoints: [[-11.6, 17.0], [-11.6, 25.0]],
     speed: 1.4,
     idleDuration: 3.1,
@@ -125,7 +125,7 @@ const NPC_SPECS: NpcSpawnSpec[] = [
   {
     id: 'npc_kiran',
     area: 'chowk',
-    palette: { skin: 0xcf966d, shirt: 0x7a5195, pants: 0x323b46, hair: 0x1f1916 },
+    palette: { skin: 0xcf966d, shirt: 0x7a5195, pants: 0x323b46, hair: 0x1f1916, hairStyle: 'ponytail', scarfColor: 0xe6d5f5 },
     waypoints: [[11.6, 16.5], [11.6, 25.0]],
     speed: 1.45,
     idleDuration: 2.9,

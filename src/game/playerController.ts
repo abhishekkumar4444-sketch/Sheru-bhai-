@@ -9,6 +9,7 @@ import {
   type CharacterTextureBundle,
   type SheruCharacterRig,
 } from './character/sheruModel';
+import type { ResolvedCustomizationLoadout } from './customization/CustomizationManager';
 import type { ColliderBox, InputState, OutfitPalette } from './types';
 import { PLAYABLE_HALF_SIZE } from './worldBuilder';
 
@@ -55,6 +56,8 @@ export class PlayerController {
   private gltfCharacter: GltfSheruCharacter | null = null;
   private readonly animator = new CharacterAnimator();
   private activeOutfit: OutfitPalette | null = null;
+  private activeCustomization: ResolvedCustomizationLoadout | null = null;
+  private maxAnisotropy = 4;
   private disposed = false;
 
   private velX = 0;
@@ -63,6 +66,8 @@ export class PlayerController {
   private isGrounded = true;
   private coyoteTimer = 0;
   private jumpBufferTimer = 0;
+  private activePose: 'none' | 'sit' | 'sleep' = 'none';
+  private eatTimer = 0;
 
   constructor(
     textures: THREE.Texture | CharacterTextureBundle,
@@ -83,7 +88,8 @@ export class PlayerController {
     this.group.rotation.y = this.yaw;
 
     // Attempt to upgrade seamlessly to a locally bundled rigged GLB/glTF model if present
-    void this.loadExternalGltfIfAvailable(options?.maxAnisotropy ?? 4);
+    this.maxAnisotropy = options?.maxAnisotropy ?? 4;
+    void this.loadExternalGltfIfAvailable(this.maxAnisotropy);
   }
 
   private async loadExternalGltfIfAvailable(maxAnisotropy: number): Promise<void> {
@@ -102,7 +108,9 @@ export class PlayerController {
 
     this.gltfCharacter = loaded;
     this.group.add(loaded.root);
-    if (this.activeOutfit) {
+    if (this.activeCustomization) {
+      loaded.applyCustomization(this.activeCustomization, maxAnisotropy);
+    } else if (this.activeOutfit) {
       loaded.applyOutfit(this.activeOutfit);
     }
   }
@@ -122,6 +130,7 @@ export class PlayerController {
 
   public applyOutfit(palette: OutfitPalette): void {
     this.activeOutfit = palette;
+    this.activeCustomization = null;
     if (this.gltfCharacter) {
       this.gltfCharacter.applyOutfit(palette);
     } else if (this.proceduralRig) {
@@ -129,7 +138,55 @@ export class PlayerController {
     }
   }
 
+  public applyCustomization(loadout: ResolvedCustomizationLoadout): void {
+    this.activeCustomization = loadout;
+    if (this.gltfCharacter) {
+      this.gltfCharacter.applyCustomization(loadout, this.maxAnisotropy);
+    } else if (this.proceduralRig) {
+      this.proceduralRig.applyCustomization(loadout, this.maxAnisotropy);
+    }
+  }
+
+  public getActivePose(): 'none' | 'sit' | 'sleep' {
+    return this.activePose;
+  }
+
+  public triggerEatAnimation(durationSec = 1.4): void {
+    this.eatTimer = Math.max(this.eatTimer, durationSec);
+  }
+
+  public isEating(): boolean {
+    return this.eatTimer > 0;
+  }
+
+  public startPose(
+    pose: 'sit' | 'sleep',
+    x: number,
+    y: number,
+    z: number,
+    yaw: number,
+  ): void {
+    this.activePose = pose;
+    this.position.set(x, y, z);
+    this.yaw = yaw;
+    this.velX = 0;
+    this.velZ = 0;
+    this.velY = 0;
+    this.speed = 0;
+    this.isGrounded = true;
+    this.group.visible = true;
+    this.contactShadow.visible = false;
+    this.group.position.copy(this.position);
+    this.group.rotation.set(0, this.yaw, 0);
+  }
+
+  public clearPose(returnX: number, returnY: number, returnZ: number, returnYaw: number): void {
+    this.activePose = 'none';
+    this.setPositionImmediate(returnX, returnY, returnZ, returnYaw);
+  }
+
   public setPositionImmediate(x: number, y: number, z: number, yaw: number): void {
+    this.activePose = 'none';
     this.position.set(x, y, z);
     this.yaw = yaw;
     this.velX = 0;
@@ -173,6 +230,7 @@ export class PlayerController {
   }
 
   public reset(): void {
+    this.activePose = 'none';
     this.position.set(0, 0, 14);
     this.yaw = Math.PI;
     this.velX = 0;
@@ -194,7 +252,50 @@ export class PlayerController {
     cameraYaw: number,
     colliders: ColliderBox[],
     groundHeightAt: (x: number, z: number) => number,
+    options?: { canSprint?: boolean; lowHunger?: boolean },
   ): PlayerUpdateResult {
+    if (this.eatTimer > 0) {
+      this.eatTimer = Math.max(0, this.eatTimer - dt);
+    }
+    const eatingNow = this.eatTimer > 0;
+
+    // When sitting on a sofa/chair or sleeping on a bed, freeze walk/jump input & hold pose animation
+    if (this.activePose !== 'none') {
+      const poseState: CharacterAnimState = this.activePose;
+      if (this.gltfCharacter) {
+        this.animator.state = poseState;
+        this.gltfCharacter.updateAnimation(dt, poseState, 0, true);
+      } else if (this.proceduralRig) {
+        this.animator.update(this.proceduralRig, {
+          dt,
+          speedRatio: 0,
+          isMoving: false,
+          isRunning: false,
+          isGrounded: true,
+          velocityY: 0,
+          justLanded: false,
+          poseOverride: this.activePose,
+          isEating: eatingNow,
+        });
+      }
+      this.group.position.copy(this.position);
+      this.group.rotation.y = this.yaw;
+      return {
+        x: this.position.x,
+        y: this.position.y,
+        z: this.position.z,
+        yaw: this.yaw,
+        speed: 0,
+        isMoving: false,
+        isRunning: false,
+        isGrounded: true,
+        animState: poseState,
+        stepEvent: false,
+        jumpedEvent: false,
+        landedEvent: false,
+      };
+    }
+
     // Frame-rate independent horizontal camera-relative input direction
     const inputLen = Math.hypot(input.moveX, input.moveY);
     const clampedLen = Math.min(1, inputLen);
@@ -209,9 +310,11 @@ export class PlayerController {
     const wishDirX = fwdX * ny + rightX * nx;
     const wishDirZ = fwdZ * ny + rightZ * nx;
     const hasMoveInput = clampedLen > 0.05;
-    const isRunning = hasMoveInput && input.running;
+    const sprintAllowed = options?.canSprint !== false;
+    const isRunning = hasMoveInput && input.running && sprintAllowed;
 
-    const targetMaxSpeed = isRunning ? RUN_SPEED : WALK_SPEED;
+    const hungerSpeedFactor = options?.lowHunger ? 0.9 : 1.0;
+    const targetMaxSpeed = (isRunning ? RUN_SPEED : WALK_SPEED) * hungerSpeedFactor;
     const targetVelX = hasMoveInput ? wishDirX * targetMaxSpeed : 0;
     const targetVelZ = hasMoveInput ? wishDirZ * targetMaxSpeed : 0;
 
@@ -343,6 +446,7 @@ export class PlayerController {
         isGrounded: this.isGrounded,
         velocityY: this.velY,
         justLanded: landedEvent,
+        isEating: eatingNow,
       });
       stepEvent = animResult.stepEvent;
     }

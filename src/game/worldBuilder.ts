@@ -92,6 +92,7 @@ export interface BuiltCityWorld {
   groundHeightAt: (x: number, z: number) => number;
   getDistrictInfo: (x: number, z: number) => { id: string; name: string; subtitle: string };
   setNightFactor: (factor: number) => void;
+  setWetness: (wetness: number) => void;
   updateSectionVisibility: (focusX: number, focusZ: number, quality: GraphicsQuality) => void;
   dispose: () => void;
 }
@@ -175,8 +176,9 @@ export function buildCityWorld(textures: ProceduralTextureSet): BuiltCityWorld {
     const m = trackMat(
       new THREE.MeshStandardMaterial({
         map: tex,
-        roughness: idx === 4 ? 0.68 : 0.84,
-        metalness: idx === 4 ? 0.18 : 0.04,
+        roughness: idx === 4 ? 0.56 : 0.82,
+        metalness: idx === 4 ? 0.28 : 0.05,
+        envMapIntensity: idx === 4 ? 1.35 : 1.0,
         emissive: 0x382810,
         emissiveIntensity: 0,
       }),
@@ -647,6 +649,18 @@ export function buildCityWorld(textures: ProceduralTextureSet): BuiltCityWorld {
     });
   };
 
+  // Wet road controller for rain reflections (zero extra render passes / bloom)
+  const setWetness = (wetness: number): void => {
+    const w = THREE.MathUtils.clamp(wetness, 0, 1);
+    asphaltMat.roughness = THREE.MathUtils.lerp(0.92, 0.25, w);
+    asphaltMat.metalness = THREE.MathUtils.lerp(0.04, 0.22, w);
+    asphaltMat.envMapIntensity = THREE.MathUtils.lerp(1.0, 2.05, w);
+    sidewalkMat.roughness = THREE.MathUtils.lerp(0.86, 0.44, w);
+    sidewalkMat.envMapIntensity = THREE.MathUtils.lerp(1.0, 1.45, w);
+    plazaMat.roughness = THREE.MathUtils.lerp(0.8, 0.36, w);
+    plazaMat.envMapIntensity = THREE.MathUtils.lerp(1.0, 1.55, w);
+  };
+
   // Distance-based visibility culling for outer district sections scaled to Android graphics tier
   const updateSectionVisibility = (
     focusX: number,
@@ -676,6 +690,7 @@ export function buildCityWorld(textures: ProceduralTextureSet): BuiltCityWorld {
     groundHeightAt: cityGroundHeightAt,
     getDistrictInfo: resolveDistrict,
     setNightFactor,
+    setWetness,
     updateSectionVisibility,
     dispose: () => {
       disposableGeos.forEach((g) => g.dispose());

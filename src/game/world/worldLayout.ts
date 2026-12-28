@@ -171,9 +171,14 @@ export const MINIMAP_LANDMARKS: MinimapLandmark[] = [
   { id: 'lm_home', code: 'H', label: 'Safe House', x: -81, z: -81, color: '#eab308' },
   { id: 'lm_park', code: 'K', label: 'City Park', x: 81, z: -81, color: '#22c55e' },
   { id: 'lm_market', code: 'M', label: 'Market', x: -29, z: -29, color: '#f97316' },
-  { id: 'lm_petrol', code: 'P', label: 'Petrol', x: 81, z: 29, color: '#ef4444' },
-  { id: 'lm_garage', code: 'G', label: 'Garage', x: 81, z: 81, color: '#38bdf8' },
+  { id: 'lm_hospital', code: '+', label: 'Hospital', x: 40, z: -14, color: '#f43f5e' },
+  { id: 'lm_petrol', code: 'P', label: 'Petrol', x: 78, z: 29, color: '#ef4444' },
+  { id: 'lm_mechanic', code: 'W', label: 'Mechanic', x: 73.5, z: 73.5, color: '#22d3ee' },
+  { id: 'lm_garage', code: 'G', label: 'Garage', x: 84, z: 81, color: '#38bdf8' },
   { id: 'lm_shop', code: 'S', label: 'Shop', x: 23, z: 11.5, color: '#f472b6' },
+  { id: 'lm_cafe', code: 'C', label: 'Café', x: -21, z: 14, color: '#fb923c' },
+  { id: 'lm_restaurant', code: 'F', label: 'Restaurant', x: -37, z: 13, color: '#f97316' },
+  { id: 'lm_food_shop', code: 'D', label: 'Food Shop', x: -29, z: -70.5, color: '#22c55e' },
   { id: 'lm_homes', code: 'R', label: 'Homes', x: -81, z: 81, color: '#c084fc' },
 ];
 

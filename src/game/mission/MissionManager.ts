@@ -11,6 +11,7 @@ import {
   CAR_DRIVING_SPEC,
   CITY_TIME_TRIAL_SPEC,
   CheckpointMission,
+  TEN_MINUTE_CHALLENGE_SPEC,
 } from './checkpointMission';
 import { CityDeliveryMission } from './cityDeliveryMission';
 import { CoinCollectionMission } from './coinCollectionMission';
@@ -60,8 +61,16 @@ export class MissionManager {
     const carDriving = new CheckpointMission(CAR_DRIVING_SPEC);
     const coinHunt = new CoinCollectionMission();
     const timeTrial = new CheckpointMission(CITY_TIME_TRIAL_SPEC);
+    const tenMinChallenge = new CheckpointMission(TEN_MINUTE_CHALLENGE_SPEC);
 
-    this.missions = [this.policeAdapter, delivery, carDriving, coinHunt, timeTrial];
+    this.missions = [
+      this.policeAdapter,
+      delivery,
+      carDriving,
+      coinHunt,
+      timeTrial,
+      tenMinChallenge,
+    ];
 
     this.missions.forEach((m) => {
       this.missionMap.set(m.config.id, m);

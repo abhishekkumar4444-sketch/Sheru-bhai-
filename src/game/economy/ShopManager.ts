@@ -180,6 +180,18 @@ export class ShopManager {
     };
   }
 
+  public grantOwnedOutfit(id: string, select = false): void {
+    const item = findOutfitCatalogItem(id);
+    if (!item) return;
+    if (!this.state.ownedOutfitIds.includes(id)) {
+      this.state.ownedOutfitIds.push(id);
+    }
+    if (select) {
+      this.state.selectedOutfitId = id;
+    }
+    this.save();
+  }
+
   public reset(): void {
     this.state = createDefaultShopState();
     this.save();

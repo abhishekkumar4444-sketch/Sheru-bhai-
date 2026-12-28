@@ -229,6 +229,32 @@ export function MiniMap({ data, hud }: MiniMapProps) {
     ctx.fill();
     ctx.restore();
 
+    // Smartphone GPS navigation route line & pin
+    if (hud.phoneDestination) {
+      const pxNav = toX(hud.playerX);
+      const pyNav = toY(hud.playerZ);
+      const dxNav = toX(hud.phoneDestination.x);
+      const dyNav = toY(hud.phoneDestination.z);
+      ctx.save();
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([3, 2.5]);
+      ctx.beginPath();
+      ctx.moveTo(pxNav, pyNav);
+      ctx.lineTo(dxNav, dyNav);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = '#0e151d';
+      ctx.beginPath();
+      ctx.arc(dxNav, dyNav, 5.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#22d3ee';
+      ctx.beginPath();
+      ctx.arc(dxNav, dyNav, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     // Player directional marker (Sheru Bhai)
     const dirX = Math.sin(hud.playerYaw);
     const dirZ = Math.cos(hud.playerYaw);

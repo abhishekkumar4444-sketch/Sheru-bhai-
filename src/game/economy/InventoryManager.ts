@@ -156,6 +156,19 @@ export class InventoryManager {
     };
   }
 
+  public consumeItem(itemId: string): boolean {
+    const owned = this.getQuantity(itemId);
+    if (owned <= 0) return false;
+    const nextQty = owned - 1;
+    if (nextQty <= 0) {
+      delete this.items[itemId];
+    } else {
+      this.items[itemId] = nextQty;
+    }
+    this.save();
+    return true;
+  }
+
   public reset(): void {
     this.items = {};
     this.totalPurchased = 0;

@@ -10,6 +10,8 @@ import {
   Crosshair,
   DoorOpen,
   Flag,
+  Flame,
+  Fuel,
   Hand,
   Home,
   ListChecks,
@@ -19,25 +21,35 @@ import {
   MessageCircle,
   Minimize2,
   Moon,
+  Navigation,
   Pause,
+  PhoneIncoming,
+  PhoneOff,
   RotateCcw,
   ShieldAlert,
   ShoppingBag,
+  Smartphone,
   Store,
   Sun,
   Sunset,
   Trophy,
+  Utensils,
   Volume2,
   VolumeX,
   Wrench,
   X,
   Zap,
 } from 'lucide-react';
+import { CharacterCustomizationModal } from './components/CharacterCustomizationModal';
 import { GarageShopModal } from './components/GarageShopModal';
 import { GroceryShopModal } from './components/GroceryShopModal';
+import { MechanicModal } from './components/MechanicModal';
 import { MiniMap } from './components/MiniMap';
 import { MissionListModal } from './components/MissionListModal';
 import { PauseModal } from './components/PauseModal';
+import { PetrolPumpModal } from './components/PetrolPumpModal';
+import { RestaurantModal } from './components/RestaurantModal';
+import { SmartphoneOverlay } from './components/SmartphoneOverlay';
 import { VirtualJoystick } from './components/VirtualJoystick';
 import {
   DEFAULT_BIKE_ID,
@@ -45,6 +57,7 @@ import {
   DEFAULT_OUTFIT_ID,
   ROAM_COIN_SPAWNS,
 } from './game/economy/catalog';
+import type { CustomizationSnapshot } from './game/customization/CustomizationManager';
 import { SheruGameEngine } from './game/engine';
 import {
   enterImmersiveFullscreen,
@@ -52,6 +65,8 @@ import {
   toggleImmersiveFullscreen,
 } from './game/fullscreen';
 import { MISSION_DURATION_SECONDS, MISSION_START_POS } from './game/mission/policeChaseMission';
+import type { PhoneAppId, PhoneDestination } from './game/phone/phoneCatalog';
+import { SmartphoneManager } from './game/phone/SmartphoneManager';
 import type {
   CameraViewMode,
   ControlSettings,
@@ -62,6 +77,7 @@ import type {
   MissionId,
   ShopTab,
   TimeOfDayMode,
+  WeatherMode,
 } from './game/types';
 
 const SETTINGS_STORAGE_KEY = 'sheru_bhai_controls_v1';
@@ -147,6 +163,7 @@ const INITIAL_HUD: HudSnapshot = {
   districtName: 'Sheru Chowk',
   districtSubtitle: 'Central Roundabout Plaza',
   timeOfDay: 'day',
+  weather: 'sunny',
   fps: 60,
   isDriving: false,
   activeVehicleName: null,
@@ -163,9 +180,9 @@ const INITIAL_HUD: HudSnapshot = {
     activeId: null,
     title: 'Police Chase Challenge',
     objective: 'Follow colored markers on the minimap to start missions',
-    progressLabel: '0/5 Done',
+    progressLabel: '0/6 Done',
     progressCurrent: 0,
-    progressTotal: 5,
+    progressTotal: 6,
     timeRemaining: MISSION_DURATION_SECONDS,
     duration: MISSION_DURATION_SECONDS,
     caughtRatio: 0,
@@ -179,7 +196,7 @@ const INITIAL_HUD: HudSnapshot = {
     minimapTargets: [],
     coins: 0,
     completedCount: 0,
-    totalCount: 5,
+    totalCount: 6,
     missionList: [],
     lastReward: null,
   },
@@ -192,6 +209,14 @@ const INITIAL_HUD: HudSnapshot = {
       [DEFAULT_CAR_ID]: 100,
       [DEFAULT_BIKE_ID]: 100,
     },
+    vehicleFuel: {
+      [DEFAULT_CAR_ID]: 100,
+      [DEFAULT_BIKE_ID]: 100,
+    },
+    vehicleDirt: {
+      [DEFAULT_CAR_ID]: 0,
+      [DEFAULT_BIKE_ID]: 0,
+    },
     ownedOutfitIds: [DEFAULT_OUTFIT_ID],
     selectedOutfitId: DEFAULT_OUTFIT_ID,
     collectedCoinsCount: 0,
@@ -200,6 +225,12 @@ const INITIAL_HUD: HudSnapshot = {
   nearbyLocation: null,
   minimapCoins: [],
   activeVehicleHealth: null,
+  activeVehicleFuel: null,
+  activeVehicleDirt: null,
+  activeVehicleTankLiters: null,
+  lowFuelWarning: false,
+  fuelEmpty: false,
+  vehicleDisabled: false,
   notice: null,
   interior: {
     isInside: false,
@@ -208,6 +239,7 @@ const INITIAL_HUD: HudSnapshot = {
     kind: null,
     tvOn: true,
     fridgeOpen: false,
+    playerPose: 'none',
     prompt: null,
   },
   inventory: {
@@ -216,6 +248,11 @@ const INITIAL_HUD: HudSnapshot = {
     totalPurchased: 0,
     totalSold: 0,
   },
+  hunger: 88,
+  energy: 100,
+  lowHunger: false,
+  exhausted: false,
+  phoneDestination: null,
 };
 
 const ANIM_LABELS = {
@@ -223,6 +260,9 @@ const ANIM_LABELS = {
   walk: 'Walking',
   run: 'Running',
   jump: 'Jumping',
+  sit: 'Sitting',
+  sleep: 'Resting',
+  eat: 'Eating',
 } as const;
 
 function formatTimer(seconds: number): string {
@@ -246,6 +286,21 @@ export default function App() {
   const [shopTab, setShopTab] = useState<ShopTab>('garage');
   const [groceryOpen, setGroceryOpen] = useState(false);
   const [groceryShopName, setGroceryShopName] = useState('Super Bazaar');
+  const [restaurantOpen, setRestaurantOpen] = useState(false);
+  const [restaurantName, setRestaurantName] = useState('Royal Café & Bakery');
+  const [petrolOpen, setPetrolOpen] = useState(false);
+  const [mechanicOpen, setMechanicOpen] = useState(false);
+  const [customizationOpen, setCustomizationOpen] = useState(false);
+  const [customizationSnapshot, setCustomizationSnapshot] = useState<CustomizationSnapshot | null>(null);
+  const [phoneOpen, setPhoneOpen] = useState(false);
+  const [phoneApp, setPhoneApp] = useState<PhoneAppId>('home');
+  const [phoneVersion, setPhoneVersion] = useState(0);
+  const phoneManagerRef = useRef<SmartphoneManager | null>(null);
+  if (!phoneManagerRef.current) {
+    phoneManagerRef.current = new SmartphoneManager();
+  }
+  const incomingCallFiredRef = useRef(false);
+  const lastMissionPhaseRef = useRef(INITIAL_HUD.mission.phase);
   const [settings, setSettings] = useState<ControlSettings>(() => loadControlSettings());
   const [muted, setMuted] = useState<boolean>(() => loadAppPrefs().muted);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(() => isFullscreenActive());
@@ -390,20 +445,172 @@ export default function App() {
     engineRef.current?.setTouchSteerRight(false);
   }, []);
 
+  // Subscribe to SmartphoneManager state & advance call timer / delivery cooldown
+  useEffect(() => {
+    const mgr = phoneManagerRef.current;
+    if (!mgr) return;
+    const unsub = mgr.subscribe(() => setPhoneVersion((v) => v + 1));
+    const interval = window.setInterval(() => {
+      mgr.tick(0.25);
+    }, 250);
+    return () => {
+      unsub();
+      window.clearInterval(interval);
+    };
+  }, []);
+
+  // Automatically restrict movement & clear held controls when Smartphone is open
+  useEffect(() => {
+    engineRef.current?.setPhoneOpen(screen === 'playing' && phoneOpen);
+    if (phoneOpen) {
+      clearHeldControls();
+    }
+  }, [screen, phoneOpen, clearHeldControls]);
+
+  // Trigger one gentle incoming fictional mission call shortly after starting free roam
+  useEffect(() => {
+    if (screen !== 'playing' || incomingCallFiredRef.current || paused || shopOpen || groceryOpen || restaurantOpen || customizationOpen) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (incomingCallFiredRef.current) return;
+      const mgr = phoneManagerRef.current;
+      if (!mgr || mgr.getSettings().silentMode) return;
+      if (mgr.getCallState().status !== 'idle') return;
+      incomingCallFiredRef.current = true;
+      const ok = mgr.triggerIncomingCall('contact_ramesh', 'Incoming Mission Call');
+      if (ok) {
+        engineRef.current?.playPhoneTone('ring');
+      }
+    }, 14000);
+    return () => window.clearTimeout(timer);
+  }, [screen, paused, shopOpen, groceryOpen, restaurantOpen, customizationOpen]);
+
+  // Push mission completion/failure notifications straight into Smartphone Messages
+  useEffect(() => {
+    const prev = lastMissionPhaseRef.current;
+    const next = hud.mission.phase;
+    lastMissionPhaseRef.current = next;
+    const mgr = phoneManagerRef.current;
+    if (!mgr || prev === next) return;
+    if (next === 'complete') {
+      mgr.addMissionNotificationOnce(
+        `done_${hud.mission.activeId}_${hud.mission.completedCount}`,
+        'contact_priya',
+        `Nice work Sheru! "${hud.mission.title}" completed! Check your wallet for the reward.`,
+      );
+      engineRef.current?.playPhoneTone('message');
+    } else if (next === 'failed') {
+      mgr.addMissionNotificationOnce(
+        `fail_${hud.mission.activeId}_${Date.now()}`,
+        'contact_ramesh',
+        `Close run on "${hud.mission.title}". Restock or call Vikram for a ride and try again!`,
+      );
+    }
+  }, [hud.mission.phase, hud.mission.activeId, hud.mission.title, hud.mission.completedCount]);
+
   // Automatically suspend WebGL rendering & hide controls when any modal is open
   useEffect(() => {
     const shouldPause =
-      screen === 'playing' && (paused || missionsOpen || shopOpen || groceryOpen);
+      screen === 'playing' &&
+      (paused || missionsOpen || shopOpen || groceryOpen || restaurantOpen || petrolOpen || mechanicOpen || customizationOpen);
     engineRef.current?.setPaused(shouldPause);
     if (shouldPause) {
       clearHeldControls();
     }
-  }, [screen, paused, missionsOpen, shopOpen, groceryOpen, clearHeldControls]);
+  }, [screen, paused, missionsOpen, shopOpen, groceryOpen, restaurantOpen, petrolOpen, mechanicOpen, customizationOpen, clearHeldControls]);
+
+  const handleOpenCustomization = useCallback(() => {
+    const snap = engineRef.current?.getCustomizationSnapshot();
+    if (!snap) return;
+    setPaused(false);
+    setMissionsOpen(false);
+    setShopOpen(false);
+    setGroceryOpen(false);
+    setRestaurantOpen(false);
+    setPetrolOpen(false);
+    setMechanicOpen(false);
+    setPhoneOpen(false);
+    engineRef.current?.setPhoneOpen(false);
+    setCustomizationSnapshot(snap);
+    setCustomizationOpen(true);
+  }, []);
+
+  const handleOpenPhoneAssist = useCallback(() => {
+    setPaused(false);
+    setMissionsOpen(false);
+    setShopOpen(false);
+    setGroceryOpen(false);
+    setPetrolOpen(false);
+    setMechanicOpen(false);
+    setPhoneApp('delivery');
+    setPhoneOpen(true);
+    engineRef.current?.setPhoneOpen(true);
+  }, []);
+
+  const handleOpenServiceLocation = useCallback(
+    (kind: 'garage' | 'shop' | 'petrol' | 'mechanic') => {
+      setPaused(false);
+      setMissionsOpen(false);
+      setPhoneOpen(false);
+      setGroceryOpen(false);
+      if (kind === 'petrol') {
+        setShopOpen(false);
+        setMechanicOpen(false);
+        setPetrolOpen(true);
+      } else if (kind === 'mechanic') {
+        setShopOpen(false);
+        setPetrolOpen(false);
+        setMechanicOpen(true);
+      } else {
+        setPetrolOpen(false);
+        setMechanicOpen(false);
+        setShopTab(kind === 'garage' ? 'garage' : 'vehicles');
+        setShopOpen(true);
+      }
+    },
+    [],
+  );
+
+  const handleTogglePhone = useCallback(() => {
+    setPaused(false);
+    setMissionsOpen(false);
+    setShopOpen(false);
+    setGroceryOpen(false);
+    setPetrolOpen(false);
+    setMechanicOpen(false);
+    setPhoneOpen((prev) => {
+      if (!prev) setPhoneApp('home');
+      return !prev;
+    });
+  }, []);
+
+  const handleSetPhoneDestination = useCallback((dest: PhoneDestination | null) => {
+    engineRef.current?.setNavigationTarget(
+      dest
+        ? { id: dest.id, label: dest.label, x: dest.x, z: dest.z, color: dest.color }
+        : null,
+    );
+  }, []);
+
+  const handleAcceptMissionFromPhone = useCallback(
+    (id: MissionId) => {
+      setPhoneOpen(false);
+      setPaused(false);
+      setMissionsOpen(false);
+      setLocationBanner(null);
+      clearHeldControls();
+      engineRef.current?.startMissionById(id);
+    },
+    [clearHeldControls],
+  );
 
   const handleOpenShop = useCallback((tab: ShopTab) => {
+    setPhoneOpen(false);
     setPaused(false);
     setMissionsOpen(false);
     setGroceryOpen(false);
+    setRestaurantOpen(false);
     setShopTab(tab);
     setShopOpen(true);
   }, []);
@@ -415,19 +622,30 @@ export default function App() {
       setPaused(false);
       setMissionsOpen(false);
       setShopOpen(false);
+      setRestaurantOpen(false);
       setGroceryShopName(res.shopName);
       setGroceryOpen(true);
+    } else if (res.action === 'open_restaurant') {
+      setPaused(false);
+      setMissionsOpen(false);
+      setShopOpen(false);
+      setGroceryOpen(false);
+      setRestaurantName(res.shopName);
+      setRestaurantOpen(true);
     } else if (res.action === 'open_wardrobe') {
-      handleOpenShop('outfits');
+      handleOpenCustomization();
     }
-  }, [handleOpenShop]);
+  }, [handleOpenCustomization]);
 
   const handleReturnMenu = useCallback(() => {
     setScreen('menu');
+    setPhoneOpen(false);
     setPaused(false);
     setMissionsOpen(false);
     setShopOpen(false);
     setGroceryOpen(false);
+    setRestaurantOpen(false);
+    setCustomizationOpen(false);
     setLocationBanner(null);
     clearHeldControls();
     engineRef.current?.quitMission(true);
@@ -488,7 +706,17 @@ export default function App() {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
       if (e.code === 'Escape' || e.code === 'KeyP') {
-        if (groceryOpen) {
+        if (customizationOpen) {
+          setCustomizationOpen(false);
+        } else if (petrolOpen) {
+          setPetrolOpen(false);
+        } else if (mechanicOpen) {
+          setMechanicOpen(false);
+        } else if (phoneOpen) {
+          setPhoneOpen(false);
+        } else if (restaurantOpen) {
+          setRestaurantOpen(false);
+        } else if (groceryOpen) {
           setGroceryOpen(false);
         } else if (shopOpen) {
           setShopOpen(false);
@@ -499,13 +727,13 @@ export default function App() {
         }
         return;
       }
-      if (e.code === 'KeyE' && !paused && !missionsOpen && !shopOpen && !groceryOpen) {
+      if (e.code === 'KeyE' && !paused && !missionsOpen && !shopOpen && !groceryOpen && !restaurantOpen && !petrolOpen && !mechanicOpen && !customizationOpen && !phoneOpen) {
         handleInteriorInteract();
       }
-      if (e.code === 'KeyM' && !paused && !missionsOpen && !shopOpen && !groceryOpen) {
+      if (e.code === 'KeyM' && !paused && !missionsOpen && !shopOpen && !groceryOpen && !restaurantOpen && !petrolOpen && !mechanicOpen && !customizationOpen && !phoneOpen) {
         engineRef.current?.startMission();
       }
-      if (e.code === 'KeyG' && !paused && !missionsOpen && !shopOpen && !groceryOpen) {
+      if (e.code === 'KeyG' && !paused && !missionsOpen && !shopOpen && !groceryOpen && !restaurantOpen && !petrolOpen && !mechanicOpen && !customizationOpen) {
         handleOpenShop('garage');
       }
     };
@@ -517,6 +745,11 @@ export default function App() {
     missionsOpen,
     shopOpen,
     groceryOpen,
+    restaurantOpen,
+    petrolOpen,
+    mechanicOpen,
+    customizationOpen,
+    phoneOpen,
     hud.mission.phase,
     handleOpenShop,
     handleInteriorInteract,
@@ -544,6 +777,11 @@ export default function App() {
       current === 'day' ? 'sunset' : current === 'sunset' ? 'night' : 'day';
     engineRef.current?.setTimeOfDay(next);
     setHud((prev) => ({ ...prev, timeOfDay: next }));
+  }, []);
+
+  const handleSetWeather = useCallback((next: WeatherMode) => {
+    engineRef.current?.setWeather(next);
+    setHud((prev) => ({ ...prev, weather: next }));
   }, []);
 
   const handleToggleAutoDayNight = useCallback(() => {
@@ -654,8 +892,8 @@ export default function App() {
         engineRef.current?.triggerInteract();
       } else if (hud.activeDialogue || hud.nearbyNpc) {
         engineRef.current?.triggerTalk();
-      } else if (hud.mission.phase === 'idle' && hud.nearbyLocation) {
-        handleOpenShop(hud.nearbyLocation === 'garage' ? 'garage' : 'vehicles');
+      } else if (hud.nearbyLocation) {
+        handleOpenServiceLocation(hud.nearbyLocation);
       } else if (hud.mission.phase === 'idle' && hud.mission.nearStart) {
         engineRef.current?.startMission();
       }
@@ -668,7 +906,7 @@ export default function App() {
       hud.mission.phase,
       hud.mission.nearStart,
       hud.nearbyLocation,
-      handleOpenShop,
+      handleOpenServiceLocation,
       handleInteriorInteract,
     ],
   );
@@ -740,7 +978,7 @@ export default function App() {
           {/* Compact Top Utility Bar */}
           <div className="flex shrink-0 items-center justify-between gap-2">
             <p className="truncate text-[11px] font-medium tracking-wider text-amber-200/95 sm:text-xs">
-              Open World 3D · 5 Missions
+              Open World 3D · 6 Missions
             </p>
             <div className="pointer-events-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
               <div className="flex h-9 items-center gap-1 rounded-md border border-amber-300/40 bg-[#0f1720]/85 px-2 text-xs font-bold text-amber-200 tabular-nums">
@@ -797,7 +1035,7 @@ export default function App() {
             </h1>
 
             <p className="menu-desc menu-hero-gap text-slate-200">
-              Explore the 3D city, drive vehicles, and beat 5 missions.
+              Explore the 3D city, drive vehicles, and beat 6 missions.
             </p>
 
             <div className="menu-actions-gap pointer-events-auto flex flex-wrap items-center gap-2.5 sm:gap-3">
@@ -832,6 +1070,8 @@ export default function App() {
                 <div className="flex items-center gap-1.5 rounded-md border border-emerald-300/45 bg-[#0f1720]/88 px-2.5 py-1.5 text-xs font-bold text-emerald-200 shadow-lg">
                   {hud.interior.kind === 'shop' ? (
                     <Store className="h-3.5 w-3.5" />
+                  ) : hud.interior.kind === 'restaurant' ? (
+                    <Utensils className="h-3.5 w-3.5 text-amber-300" />
                   ) : (
                     <Home className="h-3.5 w-3.5" />
                   )}
@@ -850,6 +1090,39 @@ export default function App() {
                     ? hud.activeVehicleName
                     : ANIM_LABELS[hud.animState]}
                 </span>
+              </div>
+              {/* Compact Hunger & Energy Bars (Part 15) */}
+              <div
+                aria-label={`Hunger ${hud.hunger} percent, Energy ${hud.energy} percent`}
+                className="flex flex-wrap items-center gap-2 rounded bg-[#0f1720]/84 px-2 py-1 text-[10px] font-semibold text-white/90 sm:px-2.5"
+              >
+                <div className="flex items-center gap-1">
+                  <Flame className={`h-3 w-3 shrink-0 ${hud.lowHunger ? 'text-orange-400' : 'text-amber-300'}`} />
+                  <div className="h-1.5 w-11 overflow-hidden rounded-full bg-white/15 sm:w-14">
+                    <div
+                      className={`h-full transition-all duration-150 ${hud.lowHunger ? 'bg-orange-400' : 'bg-amber-400'}`}
+                      style={{ width: `${hud.hunger}%` }}
+                    />
+                  </div>
+                  <span className={`tabular-nums ${hud.lowHunger ? 'text-orange-300' : 'text-amber-100'}`}>
+                    {hud.hunger}%
+                  </span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <Zap className={`h-3 w-3 shrink-0 ${hud.exhausted ? 'text-red-400' : 'text-emerald-300'}`} />
+                  <div className="h-1.5 w-11 overflow-hidden rounded-full bg-white/15 sm:w-14">
+                    <div
+                      className={`h-full transition-all duration-150 ${hud.exhausted ? 'bg-red-400' : 'bg-emerald-400'}`}
+                      style={{ width: `${hud.energy}%` }}
+                    />
+                  </div>
+                  <span className={`tabular-nums ${hud.exhausted ? 'text-red-300' : 'text-emerald-100'}`}>
+                    {hud.energy}%
+                  </span>
+                </div>
+                {hud.lowHunger && (
+                  <span className="text-[9px] font-bold text-orange-300">Low Hunger</span>
+                )}
               </div>
             </div>
 
@@ -879,10 +1152,36 @@ export default function App() {
                 <span className="hidden sm:inline">Garage</span>
               </button>
 
+              {/* Smartphone Button (Part 12) */}
+              <button
+                type="button"
+                onClick={handleTogglePhone}
+                title="Open NagarPhone"
+                aria-label="Open in-game smartphone"
+                className={`cursor-pointer relative flex h-10 items-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  phoneOpen
+                    ? 'border-emerald-200 bg-emerald-600 text-white'
+                    : 'border-emerald-300/45 bg-[#0f1720]/86 text-emerald-100 hover:bg-[#1c2834]'
+                }`}
+              >
+                <Smartphone className="h-4 w-4 text-emerald-300" />
+                <span className="hidden sm:inline">Phone</span>
+                {phoneManagerRef.current &&
+                  (phoneManagerRef.current.getUnreadCount() > 0 ||
+                    phoneManagerRef.current.getCallState().status === 'incoming') && (
+                    <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-bold text-white">
+                      {phoneManagerRef.current.getCallState().status === 'incoming'
+                        ? '!'
+                        : phoneManagerRef.current.getUnreadCount()}
+                    </span>
+                  )}
+              </button>
+
               {/* Mission List Button */}
               <button
                 type="button"
                 onClick={() => {
+                  setPhoneOpen(false);
                   setPaused(false);
                   setShopOpen(false);
                   setMissionsOpen((o) => !o);
@@ -1036,8 +1335,84 @@ export default function App() {
             </div>
           )}
 
-          {/* Shared Floating Center Prompts (hidden while modals are open) */}
-          {!shopOpen && !groceryOpen && !missionsOpen && !paused && (
+          {/* Incoming Call Floating Banner (when phone is closed) */}
+          {!phoneOpen &&
+            phoneManagerRef.current &&
+            phoneManagerRef.current.getCallState().status === 'incoming' &&
+            (() => {
+              const call = phoneManagerRef.current.getCallState();
+              const caller = phoneManagerRef.current.getContact(call.contactId);
+              if (!caller) return null;
+              return (
+                <div className="pointer-events-auto absolute top-14 left-1/2 z-30 flex w-[min(90vw,330px)] -translate-x-1/2 items-center justify-between gap-2 rounded-xl border border-emerald-300/60 bg-[#0b151c]/95 px-3 py-2 text-white shadow-2xl sm:top-16">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <div
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-extrabold text-white"
+                      style={{ backgroundColor: caller.avatarBg }}
+                    >
+                      {caller.avatarText}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-bold text-white">{caller.name}</div>
+                      <div className="text-[10px] text-emerald-300">Incoming Mission Call</div>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => phoneManagerRef.current?.rejectCall()}
+                      className="cursor-pointer rounded-full bg-red-600 p-2 text-white hover:bg-red-500"
+                      aria-label="Reject call"
+                    >
+                      <PhoneOff className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        phoneManagerRef.current?.answerCall();
+                        setPhoneApp('calls');
+                        setPhoneOpen(true);
+                      }}
+                      className="cursor-pointer rounded-full bg-emerald-600 p-2 text-white hover:bg-emerald-500"
+                      aria-label="Answer call"
+                    >
+                      <PhoneIncoming className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+
+          {/* Compact GPS Navigation Directional Pill */}
+          {hud.phoneDestination && hud.mission.phase === 'idle' && !phoneOpen && (() => {
+            const dx = hud.phoneDestination.x - hud.playerX;
+            const dz = hud.phoneDestination.z - hud.playerZ;
+            const targetAngle = Math.atan2(-dx, -dz);
+            const relDeg = ((targetAngle - hud.cameraYaw) * 180) / Math.PI;
+            return (
+              <div className="pointer-events-auto absolute top-2 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-sky-300/60 bg-[#0b1622]/90 px-3 py-1 text-[11px] font-semibold text-sky-100 shadow-lg sm:top-3">
+                <Navigation
+                  className="h-3.5 w-3.5 shrink-0 text-sky-300"
+                  style={{ transform: `rotate(${relDeg}deg)` }}
+                />
+                <span className="max-w-[140px] truncate">{hud.phoneDestination.label}</span>
+                <span className="tabular-nums font-bold text-amber-200">
+                  {hud.phoneDestination.distance}m
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleSetPhoneDestination(null)}
+                  className="cursor-pointer ml-0.5 rounded-full bg-white/10 p-0.5 text-white/75 hover:bg-white/25 hover:text-white"
+                  aria-label="Clear GPS route"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            );
+          })()}
+
+          {/* Shared Floating Center Prompts (hidden while modals or phone are open) */}
+          {!shopOpen && !groceryOpen && !restaurantOpen && !customizationOpen && !missionsOpen && !paused && !phoneOpen && (
           <div className="pointer-events-none absolute bottom-[clamp(104px,31dvh,148px)] left-1/2 z-20 flex w-[min(92vw,420px)] -translate-x-1/2 flex-col items-center gap-2">
             {/* Active Hindi NPC Dialogue Card */}
             {!hud.isDriving && hud.activeDialogue && (
@@ -1095,34 +1470,81 @@ export default function App() {
               </button>
             )}
 
-            {/* Garage / Shop Beacon Prompt (works both on foot AND while driving) */}
-            {hud.mission.phase === 'idle' && hud.nearbyLocation && (
+            {/* Low Fuel / Empty Tank / Engine Disabled Driving Alerts with Quick Phone Assist */}
+            {hud.isDriving && (hud.vehicleDisabled || hud.fuelEmpty || hud.lowFuelWarning) && (
+              <div
+                className={`pointer-events-auto flex items-center gap-2 rounded-lg border px-2.5 py-1 text-[11px] font-bold shadow-lg ${
+                  hud.vehicleDisabled || hud.fuelEmpty
+                    ? 'border-red-300 bg-red-900/92 text-red-100'
+                    : 'border-amber-300 bg-[#3a2409]/92 text-amber-100'
+                }`}
+              >
+                {hud.vehicleDisabled ? (
+                  <Wrench className="h-3.5 w-3.5 shrink-0 text-red-200" />
+                ) : (
+                  <Fuel className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                )}
+                <span>
+                  {hud.vehicleDisabled
+                    ? 'Engine Disabled (0% HP)'
+                    : hud.fuelEmpty
+                      ? 'Out of Fuel!'
+                      : `Low Fuel (${hud.activeVehicleFuel ?? 0}%)`}
+                </span>
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    handleOpenPhoneAssist();
+                  }}
+                  className="cursor-pointer rounded bg-white/20 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-white/30 active:scale-95"
+                >
+                  Phone Assist
+                </button>
+              </div>
+            )}
+
+            {/* Garage / Shop / Petrol Pump / Mechanic Repair Bay Prompt */}
+            {hud.nearbyLocation &&
+              (hud.nearbyLocation === 'petrol' ||
+                hud.nearbyLocation === 'mechanic' ||
+                hud.mission.phase === 'idle') && (
               <button
                 type="button"
                 onPointerDown={(e) => {
                   e.stopPropagation();
-                  handleOpenShop(hud.nearbyLocation === 'garage' ? 'garage' : 'vehicles');
+                  handleOpenServiceLocation(hud.nearbyLocation!);
                 }}
                 className={`pointer-events-auto cursor-pointer flex max-w-full items-center gap-1.5 rounded-md border-2 px-3.5 py-1.5 font-display text-base font-bold tracking-wider text-white shadow-xl transition-transform active:scale-95 sm:text-xl ${
-                  hud.nearbyLocation === 'garage'
-                    ? 'border-sky-200 bg-sky-700 hover:bg-sky-600'
-                    : 'border-pink-200 bg-pink-700 hover:bg-pink-600'
+                  hud.nearbyLocation === 'petrol'
+                    ? 'border-amber-200 bg-[#b83227] hover:bg-[#cf3b2f]'
+                    : hud.nearbyLocation === 'mechanic'
+                      ? 'border-cyan-200 bg-cyan-700 hover:bg-cyan-600'
+                      : hud.nearbyLocation === 'garage'
+                        ? 'border-sky-200 bg-sky-700 hover:bg-sky-600'
+                        : 'border-pink-200 bg-pink-700 hover:bg-pink-600'
                 }`}
               >
-                {hud.nearbyLocation === 'garage' ? (
+                {hud.nearbyLocation === 'petrol' ? (
+                  <Fuel className="h-4 w-4 sm:h-5 sm:w-5" />
+                ) : hud.nearbyLocation === 'mechanic' || hud.nearbyLocation === 'garage' ? (
                   <Wrench className="h-4 w-4 sm:h-5 sm:w-5" />
                 ) : (
                   <ShoppingBag className="h-4 w-4 sm:h-5 sm:w-5" />
                 )}
                 <span>
-                  {hud.nearbyLocation === 'garage'
-                    ? 'Open Bhai Garage'
-                    : 'Open Auto & Style Shop'}
+                  {hud.nearbyLocation === 'petrol'
+                    ? 'Refuel Vehicle'
+                    : hud.nearbyLocation === 'mechanic'
+                      ? 'Mechanic Repair & Wash'
+                      : hud.nearbyLocation === 'garage'
+                        ? 'Open Bhai Garage'
+                        : 'Open Auto & Style Shop'}
                 </span>
               </button>
             )}
 
-            {/* House / Shop Door & Indoor Furniture Interaction Button */}
+            {/* House / Shop Door & Indoor Furniture Interaction Button (incl. Stand Up / Wake Up) */}
             {hud.interior.prompt && (
               <button
                 type="button"
@@ -1131,11 +1553,13 @@ export default function App() {
                   handleInteriorInteract();
                 }}
                 className={`pointer-events-auto cursor-pointer flex max-w-full items-center gap-1.5 rounded-md border-2 px-3.5 py-1.5 font-display text-base font-bold tracking-wider text-white shadow-xl transition-transform active:scale-95 sm:text-xl ${
-                  hud.interior.prompt.kind === 'exit'
-                    ? 'border-emerald-200 bg-emerald-700 hover:bg-emerald-600'
-                    : hud.interior.prompt.kind === 'shop_counter'
-                      ? 'border-amber-200 bg-emerald-700 hover:bg-emerald-600'
-                      : 'border-amber-200 bg-[#b45309] hover:bg-[#d97706]'
+                  hud.interior.playerPose !== 'none'
+                    ? 'border-sky-200 bg-sky-700 hover:bg-sky-600'
+                    : hud.interior.prompt.kind === 'exit'
+                      ? 'border-emerald-200 bg-emerald-700 hover:bg-emerald-600'
+                      : hud.interior.prompt.kind === 'shop_counter'
+                        ? 'border-amber-200 bg-emerald-700 hover:bg-emerald-600'
+                        : 'border-amber-200 bg-[#b45309] hover:bg-[#d97706]'
                 }`}
               >
                 {hud.interior.prompt.kind === 'shop_counter' ? (
@@ -1194,8 +1618,8 @@ export default function App() {
           </div>
           )}
 
-          {/* Bottom Controls: Completely hidden while any modal is open and restored on Back */}
-          {shopOpen || groceryOpen || missionsOpen || paused ? null : !hud.isDriving ? (
+          {/* Bottom Controls: Completely hidden while any modal or phone is open and restored on close */}
+          {shopOpen || groceryOpen || restaurantOpen || petrolOpen || mechanicOpen || customizationOpen || missionsOpen || paused || phoneOpen ? null : !hud.isDriving ? (
             <div className="pointer-events-none flex w-full items-end justify-between gap-2">
               {/* Bottom-Left Safe Area: Responsive Virtual Joystick */}
               <div className="pointer-events-auto shrink-0">
@@ -1230,10 +1654,14 @@ export default function App() {
                         ? `Enter ${hud.nearbyVehicle.kind}`
                         : hud.nearbyNpc || hud.activeDialogue
                           ? 'Talk to NPC'
-                          : hud.mission.phase === 'idle' && hud.nearbyLocation
-                            ? hud.nearbyLocation === 'garage'
-                              ? 'Open Bhai Garage'
-                              : 'Open Auto and Style Shop'
+                          : hud.nearbyLocation
+                            ? hud.nearbyLocation === 'petrol'
+                              ? 'Refuel Vehicle'
+                              : hud.nearbyLocation === 'mechanic'
+                                ? 'Open Mechanic Bay'
+                                : hud.nearbyLocation === 'garage'
+                                  ? 'Open Bhai Garage'
+                                  : 'Open Auto and Style Shop'
                             : hud.mission.phase === 'idle' && hud.mission.nearStart
                               ? 'Start nearby mission'
                               : 'Use or interact'
@@ -1245,10 +1673,14 @@ export default function App() {
                         ? 'border-amber-100 bg-[#e07136]'
                         : hud.nearbyNpc || hud.activeDialogue
                           ? 'border-sky-200 bg-[#1e4d7a]'
-                          : hud.mission.phase === 'idle' && hud.nearbyLocation
-                            ? hud.nearbyLocation === 'garage'
-                              ? 'border-sky-200 bg-sky-700'
-                              : 'border-pink-200 bg-pink-700'
+                          : hud.nearbyLocation
+                            ? hud.nearbyLocation === 'petrol'
+                              ? 'border-amber-200 bg-[#b83227]'
+                              : hud.nearbyLocation === 'mechanic'
+                                ? 'border-cyan-200 bg-cyan-700'
+                                : hud.nearbyLocation === 'garage'
+                                  ? 'border-sky-200 bg-sky-700'
+                                  : 'border-pink-200 bg-pink-700'
                             : hud.mission.phase === 'idle' && hud.mission.nearStart
                               ? 'border-amber-200 bg-[#b83227]'
                               : 'border-white/25 bg-[#0f1720]/58 text-white/70'
@@ -1268,8 +1700,10 @@ export default function App() {
                     )
                   ) : hud.nearbyNpc || hud.activeDialogue ? (
                     <MessageCircle className="h-4 w-4 sm:h-5 sm:w-5" />
-                  ) : hud.mission.phase === 'idle' && hud.nearbyLocation ? (
-                    hud.nearbyLocation === 'garage' ? (
+                  ) : hud.nearbyLocation ? (
+                    hud.nearbyLocation === 'petrol' ? (
+                      <Fuel className="h-4 w-4 sm:h-5 sm:w-5" />
+                    ) : hud.nearbyLocation === 'mechanic' || hud.nearbyLocation === 'garage' ? (
                       <Wrench className="h-4 w-4 sm:h-5 sm:w-5" />
                     ) : (
                       <ShoppingBag className="h-4 w-4 sm:h-5 sm:w-5" />
@@ -1280,22 +1714,30 @@ export default function App() {
                     <Hand className="h-4 w-4 sm:h-5 sm:w-5" />
                   )}
                   <span className="mt-0.5 text-[9px] font-bold leading-none tracking-wide">
-                    {hud.interior.prompt
-                      ? hud.interior.prompt.kind === 'enter'
-                        ? 'ENTER'
-                        : hud.interior.prompt.kind === 'exit'
-                          ? 'EXIT'
-                          : hud.interior.prompt.kind === 'shop_counter'
-                            ? 'SHOP'
-                            : 'USE'
-                      : hud.nearbyVehicle
+                    {hud.interior.playerPose === 'sleep'
+                      ? 'WAKE'
+                      : hud.interior.playerPose === 'sit'
+                        ? 'STAND'
+                        : hud.interior.prompt
+                          ? hud.interior.prompt.kind === 'enter'
+                            ? 'OPEN'
+                            : hud.interior.prompt.kind === 'exit'
+                              ? 'EXIT'
+                              : hud.interior.prompt.kind === 'shop_counter'
+                                ? 'SHOP'
+                                : 'USE'
+                          : hud.nearbyVehicle
                         ? 'DRIVE'
                         : hud.nearbyNpc || hud.activeDialogue
                           ? 'TALK'
-                          : hud.mission.phase === 'idle' && hud.nearbyLocation
-                            ? hud.nearbyLocation === 'garage'
-                              ? 'GARAGE'
-                              : 'SHOP'
+                          : hud.nearbyLocation
+                            ? hud.nearbyLocation === 'petrol'
+                              ? 'FUEL'
+                              : hud.nearbyLocation === 'mechanic'
+                                ? 'FIX'
+                                : hud.nearbyLocation === 'garage'
+                                  ? 'GARAGE'
+                                  : 'SHOP'
                             : hud.mission.phase === 'idle' && hud.mission.nearStart
                               ? 'PLAY'
                               : 'USE'}
@@ -1340,13 +1782,15 @@ export default function App() {
                   }}
                   aria-label="Hold to run"
                   className={`btn-sprint cursor-pointer flex touch-none flex-col items-center justify-center rounded-full border-2 font-display text-sm font-bold tracking-wider text-white shadow-lg transition-all duration-100 active:scale-95 sm:text-lg ${
-                    sprintActive
-                      ? 'border-[#ffe0bf] bg-[#e07136]'
-                      : 'border-white/42 bg-[#0f1720]/78 hover:bg-[#1c2834]'
+                    hud.exhausted
+                      ? 'border-red-300/60 bg-[#2b1518]/82 text-red-100'
+                      : sprintActive
+                        ? 'border-[#ffe0bf] bg-[#e07136]'
+                        : 'border-white/42 bg-[#0f1720]/78 hover:bg-[#1c2834]'
                   }`}
                 >
                   <Zap className="mb-0.5 h-4 w-4 sm:h-5 sm:w-5" />
-                  <span>RUN</span>
+                  <span>{hud.exhausted ? 'REST' : 'RUN'}</span>
                 </button>
               </div>
             </div>
@@ -1386,38 +1830,79 @@ export default function App() {
                 </button>
               </div>
 
-              {/* Center: Live Digital Speedometer & Gear Readout */}
-              <div className="pointer-events-none absolute bottom-[clamp(66px,22dvh,96px)] left-1/2 flex -translate-x-1/2 flex-col items-center gap-1.5 sm:static sm:translate-x-0">
-                <div className="flex items-baseline gap-2 rounded-lg border border-white/20 bg-[#0d141c]/88 px-3.5 py-1.5 shadow-lg sm:gap-2.5 sm:px-5 sm:py-2">
-                  <span className="font-display text-3xl font-extrabold leading-none tabular-nums text-white sm:text-5xl">
-                    {hud.speedKmh}
-                  </span>
-                  <div className="flex flex-col text-left leading-tight">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-white/65">
-                      km/h
+              {/* Center: Compact Live Speedometer, Gear, Fuel & Health Gauges (driving-only) */}
+              <div className="pointer-events-none absolute bottom-[clamp(66px,22dvh,96px)] left-1/2 flex -translate-x-1/2 flex-col items-center gap-1 sm:static sm:translate-x-0">
+                <div className="flex items-center gap-2 rounded-lg border border-white/20 bg-[#0d141c]/90 px-3 py-1.5 shadow-lg sm:gap-3 sm:px-4 sm:py-2">
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="font-display text-3xl font-extrabold leading-none tabular-nums text-white sm:text-4xl">
+                      {hud.speedKmh}
                     </span>
-                    <span className="text-xs font-bold text-amber-300">
-                      {hud.vehicleGear}
-                    </span>
-                  </div>
-                  {hud.activeVehicleHealth !== null && (
-                    <div className="ml-1 flex flex-col items-end border-l border-white/15 pl-2 leading-tight">
-                      <span className="text-[9px] font-semibold uppercase tracking-wider text-white/55">
-                        HP
+                    <div className="flex flex-col text-left leading-tight">
+                      <span className="text-[9px] font-semibold uppercase tracking-wider text-white/60">
+                        km/h
                       </span>
-                      <span
-                        className={`text-xs font-bold tabular-nums ${
-                          hud.activeVehicleHealth >= 70
-                            ? 'text-emerald-300'
-                            : hud.activeVehicleHealth >= 40
-                              ? 'text-amber-300'
-                              : 'text-red-400'
-                        }`}
-                      >
-                        {hud.activeVehicleHealth}%
+                      <span className="text-[11px] font-bold text-amber-300">
+                        {hud.vehicleGear}
                       </span>
                     </div>
-                  )}
+                  </div>
+
+                  {/* Compact Fuel & Health Vertical Bars */}
+                  <div className="flex flex-col gap-1 border-l border-white/15 pl-2 min-w-[82px] sm:min-w-[96px]">
+                    <div className="flex items-center gap-1.5">
+                      <Fuel
+                        className={`h-3 w-3 shrink-0 ${
+                          hud.fuelEmpty || hud.lowFuelWarning ? 'text-red-400' : 'text-sky-300'
+                        }`}
+                      />
+                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/15">
+                        <div
+                          className={`h-full transition-[width] duration-150 ${
+                            (hud.activeVehicleFuel ?? 100) <= 20
+                              ? 'bg-red-500'
+                              : (hud.activeVehicleFuel ?? 100) <= 45
+                                ? 'bg-amber-400'
+                                : 'bg-sky-400'
+                          }`}
+                          style={{ width: `${hud.activeVehicleFuel ?? 100}%` }}
+                        />
+                      </div>
+                      <span
+                        className={`w-7 text-right text-[9px] font-bold tabular-nums ${
+                          (hud.activeVehicleFuel ?? 100) <= 20 ? 'text-red-300' : 'text-white/90'
+                        }`}
+                      >
+                        {hud.activeVehicleFuel ?? 100}%
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <Wrench
+                        className={`h-3 w-3 shrink-0 ${
+                          (hud.activeVehicleHealth ?? 100) <= 30 ? 'text-red-400' : 'text-emerald-300'
+                        }`}
+                      />
+                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/15">
+                        <div
+                          className={`h-full transition-[width] duration-150 ${
+                            (hud.activeVehicleHealth ?? 100) >= 70
+                              ? 'bg-emerald-400'
+                              : (hud.activeVehicleHealth ?? 100) >= 35
+                                ? 'bg-amber-400'
+                                : 'bg-red-500'
+                          }`}
+                          style={{ width: `${hud.activeVehicleHealth ?? 100}%` }}
+                        />
+                      </div>
+                      <span
+                        className={`w-7 text-right text-[9px] font-bold tabular-nums ${
+                          (hud.activeVehicleHealth ?? 100) <= 30 ? 'text-red-300' : 'text-white/90'
+                        }`}
+                      >
+                        {hud.activeVehicleHealth ?? 100}%
+                      </span>
+                    </div>
+                  </div>
                 </div>
                 <span className="menu-hints-desktop hidden lg:block text-[11px] text-white/80 whitespace-nowrap">
                   W / ↑ Gas · S / ↓ Brake &amp; Reverse · A/D Steer · F Exit
@@ -1589,6 +2074,7 @@ export default function App() {
             <PauseModal
               quality={quality}
               timeOfDay={hud.timeOfDay}
+              weather={hud.weather}
               autoDayNight={autoDayNight}
               muted={muted}
               cameraDistance={hud.cameraDistance}
@@ -1610,6 +2096,7 @@ export default function App() {
               }}
               onMainMenu={handleReturnMenu}
               onSetQuality={handleSetQuality}
+              onSetWeather={handleSetWeather}
               onCycleTimeOfDay={handleCycleTimeOfDay}
               onToggleAutoDayNight={handleToggleAutoDayNight}
               onToggleMute={handleToggleMute}
@@ -1676,6 +2163,7 @@ export default function App() {
                   message: 'Game not ready.',
                 }
               }
+              onOpenCustomization={handleOpenCustomization}
               onClose={() => setShopOpen(false)}
             />
           )}
@@ -1699,7 +2187,183 @@ export default function App() {
                   message: 'Game not ready.',
                 }
               }
+              onEatItem={(itemId) =>
+                engineRef.current?.eatFoodItem(itemId) ?? {
+                  ok: false,
+                  code: 'not_found',
+                  message: 'Game not ready.',
+                }
+              }
               onClose={() => setGroceryOpen(false)}
+            />
+          )}
+
+          {/* Part 15: Restaurant, Café & Food Shop Modal */}
+          {restaurantOpen && (
+            <RestaurantModal
+              shopName={restaurantName}
+              coins={hud.economy.coins}
+              hunger={hud.hunger}
+              energy={hud.energy}
+              lowHunger={hud.lowHunger}
+              inventory={hud.inventory}
+              onBuyFood={(itemId, qty) =>
+                engineRef.current?.buyShopItem(itemId, qty) ?? {
+                  ok: false,
+                  code: 'not_found',
+                  message: 'Game not ready.',
+                }
+              }
+              onEatFood={(itemId) =>
+                engineRef.current?.eatFoodItem(itemId) ?? {
+                  ok: false,
+                  code: 'not_found',
+                  message: 'Game not ready.',
+                }
+              }
+              onClose={() => setRestaurantOpen(false)}
+            />
+          )}
+
+          {/* Part 12: In-Game NagarPhone OS Smartphone Overlay */}
+          {phoneManagerRef.current && (
+            <SmartphoneOverlay
+              manager={phoneManagerRef.current}
+              version={phoneVersion}
+              open={phoneOpen}
+              activeApp={phoneApp}
+              hud={hud}
+              minimapData={minimapData}
+              muted={muted}
+              onChangeApp={setPhoneApp}
+              onClose={() => setPhoneOpen(false)}
+              onToggleMute={handleToggleMute}
+              onSetDestination={handleSetPhoneDestination}
+              onAcceptMission={handleAcceptMissionFromPhone}
+              onDeliverVehicle={(id) =>
+                engineRef.current?.deliverVehicle(id) ?? {
+                  ok: false,
+                  message: 'Game not ready.',
+                }
+              }
+              onRequestFuel={() =>
+                engineRef.current?.requestEmergencyFuel() ?? {
+                  ok: false,
+                  message: 'Game not ready.',
+                }
+              }
+              onRequestRepair={() =>
+                engineRef.current?.requestRoadsideRepair() ?? {
+                  ok: false,
+                  message: 'Game not ready.',
+                }
+              }
+              onOpenCustomization={handleOpenCustomization}
+              onEatFood={(itemId) =>
+                engineRef.current?.eatFoodItem(itemId) ?? {
+                  ok: false,
+                  message: 'Game not ready.',
+                }
+              }
+              onCapturePhoto={() => engineRef.current?.capturePhotoDataUrl() ?? null}
+              onPlayTone={(kind) => engineRef.current?.playPhoneTone(kind)}
+            />
+          )}
+
+          {/* Part 13: Petrol Pump Refuel Modal */}
+          {petrolOpen && (
+            <PetrolPumpModal
+              vehicleId={hud.isDriving ? (hud.activeVehicleKind === 'bike' ? hud.economy.selectedBikeId : hud.economy.selectedCarId) : hud.economy.selectedCarId}
+              vehicleName={hud.activeVehicleName ?? 'Active Vehicle'}
+              coins={hud.economy.coins}
+              getQuote={(id, liters) =>
+                engineRef.current?.getFuelQuote(id, liters) ?? {
+                  vehicleId: id,
+                  currentPercent: 100,
+                  tankLiters: 50,
+                  currentLiters: 50,
+                  missingLiters: 0,
+                  addedLiters: 0,
+                  nextPercent: 100,
+                  cost: 0,
+                }
+              }
+              onRefuel={(id, liters, txKey) =>
+                engineRef.current?.refuelVehicle(id, liters, txKey) ?? {
+                  ok: false,
+                  code: 'not_found',
+                  message: 'Game not ready.',
+                }
+              }
+              onClose={() => setPetrolOpen(false)}
+            />
+          )}
+
+          {/* Part 13: Mechanic Repair, Wash & Full Service Modal */}
+          {mechanicOpen && (
+            <MechanicModal
+              vehicleId={hud.isDriving ? (hud.activeVehicleKind === 'bike' ? hud.economy.selectedBikeId : hud.economy.selectedCarId) : hud.economy.selectedCarId}
+              vehicleName={hud.activeVehicleName ?? 'Active Vehicle'}
+              coins={hud.economy.coins}
+              getQuotes={(id) =>
+                engineRef.current?.getRepairServiceQuotes(id) ?? {
+                  vehicleId: id,
+                  health: 100,
+                  dirt: 0,
+                  fuel: 100,
+                  repairCost: 0,
+                  washCost: 0,
+                  serviceCost: 0,
+                }
+              }
+              onRepair={(id, txKey) =>
+                engineRef.current?.repairVehicle(id, txKey) ?? {
+                  ok: false,
+                  code: 'not_found',
+                  message: 'Game not ready.',
+                }
+              }
+              onWash={(id, txKey) =>
+                engineRef.current?.washVehicle(id, txKey) ?? {
+                  ok: false,
+                  code: 'not_found',
+                  message: 'Game not ready.',
+                }
+              }
+              onService={(id, txKey) =>
+                engineRef.current?.serviceVehicle(id, txKey) ?? {
+                  ok: false,
+                  code: 'not_found',
+                  message: 'Game not ready.',
+                }
+              }
+              onClose={() => setMechanicOpen(false)}
+            />
+          )}
+
+          {/* Part 14: Character Customization Studio Modal */}
+          {customizationOpen && customizationSnapshot && (
+            <CharacterCustomizationModal
+              coins={hud.economy.coins}
+              initialSnapshot={customizationSnapshot}
+              onPurchaseItem={(itemId, txKey) => {
+                const res = engineRef.current?.purchaseCustomizationItem(itemId, txKey) ?? {
+                  ok: false,
+                  code: 'not_found',
+                  message: 'Game not ready.',
+                };
+                const refreshed = engineRef.current?.getCustomizationSnapshot();
+                if (refreshed) setCustomizationSnapshot(refreshed);
+                return res;
+              }}
+              onConfirmLoadout={(draft) =>
+                engineRef.current?.confirmCustomization(draft) ?? {
+                  ok: false,
+                  code: 'not_found',
+                  message: 'Game not ready.',
+                }
+              }
+              onCancel={() => setCustomizationOpen(false)}
             />
           )}
         </div>

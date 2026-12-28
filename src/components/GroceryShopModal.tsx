@@ -10,6 +10,7 @@ import {
   ShoppingCart,
   Store,
   Tag,
+  Utensils,
 } from 'lucide-react';
 import {
   SHOP_CATEGORY_LABELS,
@@ -17,6 +18,7 @@ import {
   type ShopItemCategory,
   type ShopItemSpec,
 } from '../game/economy/shopItemsCatalog';
+import { findFoodItem } from '../game/needs/foodCatalog';
 import type { InventoryHudState, ShopTransactionResult } from '../game/types';
 
 interface GroceryShopModalProps {
@@ -25,6 +27,7 @@ interface GroceryShopModalProps {
   inventory: InventoryHudState;
   onBuyItem: (itemId: string, quantity: number) => ShopTransactionResult;
   onSellItem: (itemId: string, quantity: number) => ShopTransactionResult;
+  onEatItem?: (itemId: string) => ShopTransactionResult;
   onClose: () => void;
 }
 
@@ -40,6 +43,7 @@ export function GroceryShopModal({
   inventory,
   onBuyItem,
   onSellItem,
+  onEatItem,
   onClose,
 }: GroceryShopModalProps) {
   const [mode, setMode] = useState<TradeMode>('buy');
@@ -262,20 +266,35 @@ export function GroceryShopModal({
                           Owned: {owned}
                         </span>
                       </div>
-                      <button
-                        type="button"
-                        disabled={!affordable}
-                        onClick={() => openConfirm(item, mode)}
-                        className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-bold transition-colors active:scale-95 ${
-                          !affordable
-                            ? 'cursor-not-allowed bg-white/10 text-slate-400'
-                            : mode === 'buy'
-                              ? 'bg-emerald-600 text-white hover:bg-emerald-500'
-                              : 'bg-amber-600 text-white hover:bg-amber-500'
-                        }`}
-                      >
-                        {mode === 'buy' ? 'Buy' : 'Sell'}
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        {owned > 0 && onEatItem && findFoodItem(item.id) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = onEatItem(item.id);
+                              setFeedback({ ok: res.ok, text: res.message });
+                            }}
+                            className="cursor-pointer flex items-center gap-1 rounded-md bg-sky-600 px-2.5 py-1.5 text-xs font-bold text-white transition-colors hover:bg-sky-500 active:scale-95"
+                          >
+                            <Utensils className="h-3 w-3" />
+                            <span>Eat</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={!affordable}
+                          onClick={() => openConfirm(item, mode)}
+                          className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-bold transition-colors active:scale-95 ${
+                            !affordable
+                              ? 'cursor-not-allowed bg-white/10 text-slate-400'
+                              : mode === 'buy'
+                                ? 'bg-emerald-600 text-white hover:bg-emerald-500'
+                                : 'bg-amber-600 text-white hover:bg-amber-500'
+                          }`}
+                        >
+                          {mode === 'buy' ? 'Buy' : 'Sell'}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );

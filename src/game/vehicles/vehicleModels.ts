@@ -245,6 +245,294 @@ export function buildCarModel(contactShadowTexture: THREE.Texture): VehicleVisua
 }
 
 /**
+ * Original boxy luxury SUV ("Sheru Monarch SUV") with tall upright greenhouse,
+ * round halo LED headlamps, horizontal grille slats, wide fender flares,
+ * side running boards, roof rails, rear spare-wheel cover, and gloss alloy rims.
+ * Forward axis is +Z. Bottom-center pivot sits flush on road surface (y = 0).
+ */
+export function buildLuxurySuvModel(contactShadowTexture: THREE.Texture): VehicleVisualRig {
+  const root = new THREE.Group();
+  root.name = 'sheru_monarch_suv';
+
+  const bodyPivot = new THREE.Group();
+  root.add(bodyPivot);
+
+  const geos: THREE.BufferGeometry[] = [];
+  const mats: THREE.Material[] = [];
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    geos.push(g);
+    return g;
+  };
+  const trackMat = <T extends THREE.Material>(m: T): T => {
+    mats.push(m);
+    return m;
+  };
+
+  const paintMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xf4f4f2,
+      roughness: 0.2,
+      metalness: 0.28,
+      clearcoat: 0.92,
+      clearcoatRoughness: 0.12,
+    }),
+  );
+  const trimMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x16191f,
+      roughness: 0.62,
+      metalness: 0.28,
+    }),
+  );
+  const glassMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x121d27,
+      roughness: 0.06,
+      metalness: 0.88,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.05,
+    }),
+  );
+  const chromeMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xe3e8ee,
+      roughness: 0.14,
+      metalness: 0.96,
+    }),
+  );
+  const tireMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x15171b,
+      roughness: 0.86,
+      metalness: 0.05,
+    }),
+  );
+  const haloMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xfff5dc,
+      emissiveIntensity: 0.95,
+      roughness: 0.15,
+    }),
+  );
+  const brakeLightMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x8e1919,
+      emissive: 0xff2b2b,
+      emissiveIntensity: 0.4,
+      roughness: 0.25,
+    }),
+  );
+
+  // Soft radial contact shadow
+  const shadow = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(2.85, 5.35)),
+    trackMat(
+      new THREE.MeshBasicMaterial({
+        map: contactShadowTexture,
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.76,
+      }),
+    ),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.03;
+  root.add(shadow);
+
+  // High-clearance lower body & sculpted flat-sided hull
+  const lowerHull = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.04, 0.72, 4.56)), paintMat);
+  lowerHull.position.set(0, 0.82, 0);
+  lowerHull.castShadow = true;
+  lowerHull.receiveShadow = true;
+  bodyPivot.add(lowerHull);
+
+  // Tall boxy SUV cabin shell + tinted greenhouse wrap
+  const greenhouse = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.9, 0.76, 3.0)), glassMat);
+  greenhouse.position.set(0, 1.54, -0.58);
+  greenhouse.castShadow = true;
+  bodyPivot.add(greenhouse);
+
+  // Painted structural pillars framing side glass
+  const pillarGeo = trackGeo(new THREE.BoxGeometry(1.96, 0.76, 0.14));
+  [-1.96, -0.78, 0.25].forEach((pz) => {
+    const pillar = new THREE.Mesh(pillarGeo, paintMat);
+    pillar.position.set(0, 1.54, pz);
+    bodyPivot.add(pillar);
+  });
+
+  // Flat white roof cap + black longitudinal roof rails
+  const roofCap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.96, 0.11, 3.08)), paintMat);
+  roofCap.position.set(0, 1.96, -0.58);
+  roofCap.castShadow = true;
+  bodyPivot.add(roofCap);
+
+  const railGeo = trackGeo(new THREE.BoxGeometry(0.08, 0.08, 2.55));
+  const railL = new THREE.Mesh(railGeo, trimMat);
+  railL.position.set(-0.78, 2.05, -0.62);
+  const railR = new THREE.Mesh(railGeo, trimMat);
+  railR.position.set(0.78, 2.05, -0.62);
+  bodyPivot.add(railL, railR);
+
+  // Bold boxy hood with twin power-bulge creases
+  const hood = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.88, 0.1, 1.5)), paintMat);
+  hood.position.set(0, 1.22, 1.48);
+  hood.castShadow = true;
+  bodyPivot.add(hood);
+
+  // Side protective trim strip & running boards
+  const stripGeo = trackGeo(new THREE.BoxGeometry(0.06, 0.06, 4.1));
+  const stripL = new THREE.Mesh(stripGeo, trimMat);
+  stripL.position.set(-1.03, 0.96, -0.05);
+  const stripR = new THREE.Mesh(stripGeo, trimMat);
+  stripR.position.set(1.03, 0.96, -0.05);
+  bodyPivot.add(stripL, stripR);
+
+  const boardGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.08, 2.2));
+  const boardL = new THREE.Mesh(boardGeo, trimMat);
+  boardL.position.set(-1.08, 0.42, -0.05);
+  const boardR = new THREE.Mesh(boardGeo, trimMat);
+  boardR.position.set(1.08, 0.42, -0.05);
+  bodyPivot.add(boardL, boardR);
+
+  // Prominent front bumper & wide air intakes
+  const frontBumper = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.14, 0.34, 0.28)), paintMat);
+  frontBumper.position.set(0, 0.52, 2.22);
+  bodyPivot.add(frontBumper);
+  const intake = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.78, 0.2, 0.12)), trimMat);
+  intake.position.set(0, 0.49, 2.33);
+  bodyPivot.add(intake);
+
+  // Black grille cavity with horizontal chrome slats & center emblem ring
+  const grille = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.06, 0.36, 0.08)), trimMat);
+  grille.position.set(0, 0.94, 2.29);
+  bodyPivot.add(grille);
+
+  const slatGeo = trackGeo(new THREE.BoxGeometry(0.98, 0.032, 0.095));
+  [-0.09, 0, 0.09].forEach((sy) => {
+    const slat = new THREE.Mesh(slatGeo, chromeMat);
+    slat.position.set(0, 0.94 + sy, 2.295);
+    bodyPivot.add(slat);
+  });
+
+  const crestRing = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.11, 0.02, 6, 16)), chromeMat);
+  crestRing.position.set(0, 0.94, 2.35);
+  bodyPivot.add(crestRing);
+
+  // Iconic round halo LED headlights
+  const hlRingGeo = trackGeo(new THREE.TorusGeometry(0.16, 0.032, 8, 18));
+  const hlCoreGeo = trackGeo(new THREE.CircleGeometry(0.135, 16));
+  [-0.76, 0.76].forEach((hx) => {
+    const ring = new THREE.Mesh(hlRingGeo, haloMat);
+    ring.position.set(hx, 0.94, 2.31);
+    const core = new THREE.Mesh(hlCoreGeo, haloMat);
+    core.position.set(hx, 0.94, 2.3);
+    bodyPivot.add(ring, core);
+  });
+
+  // Hood corner turn-signal pods
+  const podGeo = trackGeo(new THREE.BoxGeometry(0.16, 0.08, 0.2));
+  const podL = new THREE.Mesh(podGeo, haloMat);
+  podL.position.set(-0.84, 1.29, 1.98);
+  const podR = new THREE.Mesh(podGeo, haloMat);
+  podR.position.set(0.84, 1.29, 1.98);
+  bodyPivot.add(podL, podR);
+
+  // Rear bumper & crisp horizontal taillights
+  const rearBumper = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.14, 0.28, 0.24)), trimMat);
+  rearBumper.position.set(0, 0.5, -2.26);
+  bodyPivot.add(rearBumper);
+
+  const tlGeo = trackGeo(new THREE.BoxGeometry(0.46, 0.16, 0.08));
+  const tlL = new THREE.Mesh(tlGeo, brakeLightMat);
+  tlL.position.set(-0.74, 0.88, -2.28);
+  const tlR = new THREE.Mesh(tlGeo, brakeLightMat);
+  tlR.position.set(0.74, 0.88, -2.28);
+  bodyPivot.add(tlL, tlR);
+
+  // Rear-door mounted spare tire cover (signature boxy SUV silhouette)
+  const spareCover = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.44, 0.44, 0.24, 18)),
+    paintMat,
+  );
+  spareCover.rotation.x = Math.PI / 2;
+  spareCover.position.set(0, 1.18, -2.38);
+  spareCover.castShadow = true;
+  const spareRing = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(0.44, 0.032, 6, 20)),
+    chromeMat,
+  );
+  spareRing.position.set(0, 1.18, -2.5);
+  bodyPivot.add(spareCover, spareRing);
+
+  // Side mirrors
+  const mirGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.15, 0.18));
+  const mirL = new THREE.Mesh(mirGeo, paintMat);
+  mirL.position.set(-1.08, 1.32, 0.72);
+  const mirR = new THREE.Mesh(mirGeo, paintMat);
+  mirR.position.set(1.08, 1.32, 0.72);
+  bodyPivot.add(mirL, mirR);
+
+  // Wide fender flares & chunky off-road luxury wheels (gloss black + chrome lip)
+  const flareGeo = trackGeo(new THREE.BoxGeometry(0.18, 0.34, 1.06));
+  const wheelGeo = trackGeo(new THREE.CylinderGeometry(0.44, 0.44, 0.32, 16));
+  wheelGeo.rotateZ(Math.PI / 2);
+  const rimGeo = trackGeo(new THREE.CylinderGeometry(0.27, 0.27, 0.34, 12));
+  rimGeo.rotateZ(Math.PI / 2);
+  const spokeGeo = trackGeo(new THREE.BoxGeometry(0.35, 0.42, 0.08));
+
+  const wheelPositions: Array<{ x: number; z: number; steerable: boolean }> = [
+    { x: -1.04, z: 1.42, steerable: true },
+    { x: 1.04, z: 1.42, steerable: true },
+    { x: -1.04, z: -1.42, steerable: false },
+    { x: 1.04, z: -1.42, steerable: false },
+  ];
+
+  const wheels: THREE.Object3D[] = [];
+  const steerPivots: THREE.Object3D[] = [];
+
+  wheelPositions.forEach((wp) => {
+    const flare = new THREE.Mesh(flareGeo, paintMat);
+    flare.position.set(wp.x > 0 ? 1.05 : -1.05, 0.78, wp.z);
+    bodyPivot.add(flare);
+
+    const steerGroup = new THREE.Group();
+    steerGroup.position.set(wp.x, 0.44, wp.z);
+
+    const spinGroup = new THREE.Group();
+    const tire = new THREE.Mesh(wheelGeo, tireMat);
+    tire.castShadow = true;
+    const rim = new THREE.Mesh(rimGeo, chromeMat);
+    const spokeA = new THREE.Mesh(spokeGeo, trimMat);
+    const spokeB = new THREE.Mesh(spokeGeo, trimMat);
+    spokeB.rotation.x = Math.PI / 2;
+    spinGroup.add(tire, rim, spokeA, spokeB);
+
+    steerGroup.add(spinGroup);
+    root.add(steerGroup);
+
+    wheels.push(spinGroup);
+    if (wp.steerable) steerPivots.push(steerGroup);
+  });
+
+  return {
+    root,
+    bodyPivot,
+    wheels,
+    steerPivots,
+    brakeLightMats: [brakeLightMat],
+    applyPaint: (paintHex: number, accentHex: number) => {
+      paintMat.color.setHex(paintHex);
+      trimMat.color.setHex(accentHex);
+    },
+    dispose: () => {
+      geos.forEach((g) => g.dispose());
+      mats.forEach((m) => m.dispose());
+    },
+  };
+}
+
+/**
  * Stylized street motorcycle ("Street Bike") in metallic saffron-orange & matte black.
  * Forward axis is +Z. Bottom-center pivot sits flush at y = 0.
  */

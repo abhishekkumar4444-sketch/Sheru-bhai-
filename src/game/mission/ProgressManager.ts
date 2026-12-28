@@ -10,7 +10,10 @@ export const MISSION_ORDER: MissionId[] = [
   'car_driving',
   'coin_collection',
   'city_time_trial',
+  'ten_minute_challenge',
 ];
+
+const ALWAYS_UNLOCKED_IDS: MissionId[] = ['police_chase', 'ten_minute_challenge'];
 
 export const MISSION_UNLOCK_LABELS: Record<MissionId, string> = {
   police_chase: 'Available from start',
@@ -18,6 +21,7 @@ export const MISSION_UNLOCK_LABELS: Record<MissionId, string> = {
   car_driving: 'Complete City Delivery',
   coin_collection: 'Complete Car Driving Challenge',
   city_time_trial: 'Complete Coin Collection',
+  ten_minute_challenge: 'Special Challenge · Always Available',
 };
 
 interface StoredProgress {
@@ -34,7 +38,7 @@ function createDefaultProgress(): StoredProgress {
     version: 1,
     coins: 0,
     completedIds: [],
-    unlockedIds: [MISSION_ORDER[0]],
+    unlockedIds: [...ALWAYS_UNLOCKED_IDS],
   };
 }
 
@@ -74,10 +78,12 @@ export class ProgressManager {
       if (!raw) return def;
       const parsed = JSON.parse(raw) as Partial<StoredProgress>;
       const completedIds = sanitizeIdList(parsed.completedIds, []);
-      const unlockedIds = sanitizeIdList(parsed.unlockedIds, [MISSION_ORDER[0]]);
-      if (!unlockedIds.includes(MISSION_ORDER[0])) {
-        unlockedIds.unshift(MISSION_ORDER[0]);
-      }
+      const unlockedIds = sanitizeIdList(parsed.unlockedIds, [...ALWAYS_UNLOCKED_IDS]);
+      ALWAYS_UNLOCKED_IDS.forEach((reqId) => {
+        if (!unlockedIds.includes(reqId)) {
+          unlockedIds.push(reqId);
+        }
+      });
       // Guarantee consistency: any completed mission implies the next mission is unlocked
       completedIds.forEach((id) => {
         const idx = MISSION_ORDER.indexOf(id);

@@ -4,9 +4,11 @@ export type GraphicsQuality = 'low' | 'medium' | 'high';
 
 export type TimeOfDayMode = 'day' | 'sunset' | 'night';
 
+export type WeatherMode = 'sunny' | 'cloudy' | 'rainy';
+
 export type CameraViewMode = 'near' | 'mid' | 'far';
 
-export type PlayerAnimLabel = 'idle' | 'walk' | 'run' | 'jump';
+export type PlayerAnimLabel = 'idle' | 'walk' | 'run' | 'jump' | 'sit' | 'sleep' | 'eat';
 
 export type MissionPhase = 'idle' | 'active' | 'complete' | 'failed';
 
@@ -133,7 +135,8 @@ export type MissionId =
   | 'city_delivery'
   | 'car_driving'
   | 'coin_collection'
-  | 'city_time_trial';
+  | 'city_time_trial'
+  | 'ten_minute_challenge';
 
 export type MissionStatus = 'locked' | 'available' | 'completed';
 
@@ -235,6 +238,7 @@ export interface HudSnapshot {
   districtName: string;
   districtSubtitle: string;
   timeOfDay: TimeOfDayMode;
+  weather: WeatherMode;
   fps: number;
   // Part 4 Vehicle HUD fields
   isDriving: boolean;
@@ -255,15 +259,47 @@ export interface HudSnapshot {
   nearbyLocation: ShopLocationKind | null;
   minimapCoins: MinimapCoin[];
   activeVehicleHealth: number | null;
+  activeVehicleFuel: number | null;
+  activeVehicleDirt: number | null;
+  activeVehicleTankLiters: number | null;
+  lowFuelWarning: boolean;
+  fuelEmpty: boolean;
+  vehicleDisabled: boolean;
   notice: string | null;
   // Part 11 Interactive House & Shop Interiors + Inventory
   interior: InteriorHudState;
   inventory: InventoryHudState;
+  // Part 12 In-Game Smartphone navigation waypoint
+  phoneDestination: NavigationTargetHud | null;
+  // Part 15 Hunger & Energy (0..100)
+  hunger: number;
+  energy: number;
+  lowHunger: boolean;
+  exhausted: boolean;
 }
 
-export type InteriorKind = 'house' | 'shop';
+export interface NavigationTargetHud {
+  id: string;
+  label: string;
+  x: number;
+  z: number;
+  color: string;
+  distance: number;
+}
 
-export type InteriorBuildingId = 'safehouse' | 'colony_home' | 'super_bazaar' | 'general_store';
+export type InteriorKind = 'house' | 'shop' | 'restaurant';
+
+export type InteriorBuildingId =
+  | 'safehouse'
+  | 'colony_home'
+  | 'colony_home_east'
+  | 'colony_home_sw'
+  | 'colony_home_se'
+  | 'super_bazaar'
+  | 'general_store'
+  | 'royal_cafe'
+  | 'sheru_restaurant'
+  | 'fresh_food_shop';
 
 export type InteriorInteractKind =
   | 'exit'
@@ -272,8 +308,14 @@ export type InteriorInteractKind =
   | 'fridge'
   | 'wardrobe'
   | 'sofa'
+  | 'chair'
   | 'table'
-  | 'shop_counter';
+  | 'shop_counter'
+  | 'restaurant_counter'
+  | 'restaurant_chair_l'
+  | 'restaurant_chair_r';
+
+export type PlayerIndoorPose = 'none' | 'sit' | 'sleep';
 
 export interface InteriorPromptHud {
   label: string;
@@ -290,6 +332,7 @@ export interface InteriorHudState {
   kind: InteriorKind | null;
   tvOn: boolean;
   fridgeOpen: boolean;
+  playerPose: PlayerIndoorPose;
   prompt: InteriorPromptHud | null;
 }
 
@@ -302,7 +345,7 @@ export interface InventoryHudState {
 
 export type ShopTab = 'garage' | 'vehicles' | 'outfits';
 
-export type ShopLocationKind = 'garage' | 'shop';
+export type ShopLocationKind = 'garage' | 'shop' | 'petrol' | 'mechanic';
 
 export interface MinimapCoin {
   x: number;
@@ -313,6 +356,7 @@ export interface VehicleAppearanceSpec {
   id: string;
   name: string;
   kind: 'car' | 'bike';
+  bodyStyle?: 'sedan' | 'suv';
   paintHex: number;
   accentHex: number;
   maxForwardSpeed: number;
@@ -365,6 +409,13 @@ export interface ShopTransactionResult {
     | 'not_found'
     | 'already_repaired'
     | 'repaired'
+    | 'refueled'
+    | 'already_full'
+    | 'washed'
+    | 'already_clean'
+    | 'serviced'
+    | 'duplicate_tx'
+    | 'eaten'
     | 'selected';
   message: string;
 }
@@ -375,6 +426,8 @@ export interface EconomyHudState {
   selectedCarId: string;
   selectedBikeId: string;
   vehicleHealth: Record<string, number>;
+  vehicleFuel: Record<string, number>;
+  vehicleDirt: Record<string, number>;
   ownedOutfitIds: string[];
   selectedOutfitId: string;
   collectedCoinsCount: number;

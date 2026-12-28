@@ -1,4 +1,5 @@
 export type ShopItemCategory =
+  | 'food'
   | 'water'
   | 'snacks'
   | 'fruits'
@@ -20,6 +21,7 @@ export interface ShopItemSpec {
 
 export const SHOP_CATEGORY_LABELS: Record<ShopItemCategory | 'all', string> = {
   all: 'All',
+  food: 'Food',
   water: 'Drinks',
   snacks: 'Snacks',
   fruits: 'Fruits',
@@ -29,9 +31,75 @@ export const SHOP_CATEGORY_LABELS: Record<ShopItemCategory | 'all', string> = {
 };
 
 /**
- * Fictional local grocery & bazaar items purchasable and sellable with virtual in-game coins only.
+ * Fictional local grocery, restaurant & bazaar items purchasable/sellable with virtual coins only.
  */
 export const SHOP_ITEMS_CATALOG: ShopItemSpec[] = [
+  {
+    id: 'food_burger',
+    name: 'Chowk Masala Burger',
+    category: 'food',
+    categoryLabel: 'Food',
+    description: 'Hot grilled spiced patty burger with melted cheese & chutney.',
+    buyPrice: 35,
+    sellPrice: 18,
+    accentHex: '#f59e0b',
+    sellable: true,
+  },
+  {
+    id: 'food_pizza',
+    name: 'Tandoori Pizza Slice',
+    category: 'food',
+    categoryLabel: 'Food',
+    description: 'Stone-baked cheesy slice topped with roasted peppers & paneer.',
+    buyPrice: 55,
+    sellPrice: 28,
+    accentHex: '#ef4444',
+    sellable: true,
+  },
+  {
+    id: 'food_sandwich',
+    name: 'Grilled Club Sandwich',
+    category: 'food',
+    categoryLabel: 'Food',
+    description: 'Toasted triple-layer veggie sandwich served crisp and warm.',
+    buyPrice: 28,
+    sellPrice: 14,
+    accentHex: '#fb923c',
+    sellable: true,
+  },
+  {
+    id: 'food_juice',
+    name: 'Fresh Mango Juice',
+    category: 'food',
+    categoryLabel: 'Food',
+    description: 'Chilled sweet mango juice for an instant energy boost.',
+    buyPrice: 22,
+    sellPrice: 11,
+    accentHex: '#facc15',
+    sellable: true,
+  },
+  {
+    id: 'food_fruit',
+    name: 'Seasonal Fruit Bowl',
+    category: 'food',
+    categoryLabel: 'Food',
+    description: 'Freshly sliced apples, bananas, papaya, and melon.',
+    buyPrice: 25,
+    sellPrice: 12,
+    accentHex: '#4ade80',
+    sellable: true,
+  },
+  {
+    id: 'food_water',
+    name: 'Chilled Water Bottle',
+    category: 'food',
+    categoryLabel: 'Food',
+    description: 'Refreshing cool drinking water to recover stamina fast.',
+    buyPrice: 12,
+    sellPrice: 6,
+    accentHex: '#38bdf8',
+    sellable: true,
+  },
   {
     id: 'item_water_bottle',
     name: 'Water Bottle',

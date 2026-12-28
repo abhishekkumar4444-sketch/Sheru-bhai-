@@ -36,6 +36,28 @@ export const SHOP_LOCATION: WorldShopLocation = {
   minimapColor: '#f472b6',
 };
 
+export const PETROL_LOCATION: WorldShopLocation = {
+  kind: 'petrol',
+  code: 'P',
+  label: 'Petrol Station',
+  x: 78,
+  z: 29,
+  interactRadius: 10.5,
+  colorHex: 0xef4444,
+  minimapColor: '#ef4444',
+};
+
+export const MECHANIC_LOCATION: WorldShopLocation = {
+  kind: 'mechanic',
+  code: 'W',
+  label: 'Mechanic Repair Bay',
+  x: 73.5,
+  z: 73.5,
+  interactRadius: 7.2,
+  colorHex: 0x22d3ee,
+  minimapColor: '#22d3ee',
+};
+
 export const GARAGE_SPAWN_SLOTS: Record<'car' | 'bike', { x: number; z: number; yaw: number }> = {
   car: { x: 77.5, z: 69.5, yaw: Math.PI },
   bike: { x: 84.5, z: 69.5, yaw: Math.PI },
@@ -102,6 +124,7 @@ export const VEHICLE_CATALOG: VehicleCatalogItem[] = [
     id: 'veh_monsoon_suv',
     name: 'Monsoon Emerald SUV',
     kind: 'car',
+    bodyStyle: 'suv',
     price: 420,
     tagline: 'High-grip emerald city hauler with confident cornering.',
     paintHex: 0x059669,
@@ -114,6 +137,24 @@ export const VEHICLE_CATALOG: VehicleCatalogItem[] = [
     turnRate: 2.45,
     topSpeedRating: 4,
     handlingRating: 4,
+  },
+  {
+    id: 'veh_sheru_gsuv',
+    name: 'Sheru Monarch SUV',
+    kind: 'car',
+    bodyStyle: 'suv',
+    price: 680,
+    tagline: 'Pearl-white luxury boxy SUV with halo lamps & rear spare cover.',
+    paintHex: 0xf4f4f2,
+    accentHex: 0x16191f,
+    swatchHex: '#f4f4f2',
+    accentSwatchHex: '#16191f',
+    maxForwardSpeed: 31.0,
+    maxReverseSpeed: 10.5,
+    accelRate: 19.0,
+    turnRate: 2.6,
+    topSpeedRating: 5,
+    handlingRating: 5,
   },
   {
     id: DEFAULT_BIKE_ID,
@@ -172,23 +213,23 @@ export const VEHICLE_CATALOG: VehicleCatalogItem[] = [
 export const OUTFIT_CATALOG: OutfitCatalogItem[] = [
   {
     id: DEFAULT_OUTFIT_ID,
-    name: 'Classic Black Boss',
-    tagline: 'Signature black shirt, dark trousers & bright gold chain.',
+    name: 'White Suit Boss',
+    tagline: 'White three-piece suit, black shirt, gold chain & white shoes.',
     price: 0,
     defaultOwned: true,
-    previewShirt: '#1b1e23',
-    previewTrim: '#2a2f36',
-    previewPants: '#16181c',
+    previewShirt: '#f4f2ec',
+    previewTrim: '#16181d',
+    previewPants: '#f1eee6',
     previewAccent: '#e6b446',
     palette: {
-      shirtHex: 0x1b1e23,
-      trimHex: 0x2a2f36,
-      pantsHex: 0x16181c,
-      beltHex: 0x121214,
+      shirtHex: 0xf4f2ec,
+      trimHex: 0x16181d,
+      pantsHex: 0xf1eee6,
+      beltHex: 0x1b1917,
       goldHex: 0xe6b446,
-      shoeHex: 0x121417,
-      soleHex: 0x2a2d33,
-      glassesHex: 0x0d0f12,
+      shoeHex: 0xf6f6f4,
+      soleHex: 0xd5d0c7,
+      glassesHex: 0x141210,
     },
   },
   {

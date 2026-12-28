@@ -149,9 +149,12 @@ export class CheckpointMission implements Mission {
 
       this.gates[this.nextIndex].setActive(true);
       const remaining = this.spec.checkpoints.length - this.nextIndex;
+      const isTenMin = this.config.id === 'ten_minute_challenge';
       this.showBanner(
         this.config.title,
-        `${cp.label} क्लियर! अब ${remaining} चेकपॉइंट बाकी!`,
+        isTenMin
+          ? `${cp.label} cleared! ${remaining} checkpoint${remaining === 1 ? '' : 's'} left.`
+          : `${cp.label} क्लियर! अब ${remaining} चेकपॉइंट बाकी!`,
         2.5,
       );
     }
@@ -163,17 +166,24 @@ export class CheckpointMission implements Mission {
     const total = this.spec.checkpoints.length;
     const current = Math.min(this.nextIndex, total);
     const nextCp = this.spec.checkpoints[this.nextIndex];
+    const isTenMin = this.config.id === 'ten_minute_challenge';
     return {
       phase: this.phase,
       objective:
         this.phase === 'active'
-          ? this.spec.requireVehicle
-            ? `गाड़ी/बाइक से अगला चेकपॉइंट: ${nextCp?.label ?? ''}`
-            : `तेज़ी से पहुँचें: ${nextCp?.label ?? ''}`
+          ? isTenMin
+            ? `Next checkpoint: ${nextCp?.label ?? ''}`
+            : this.spec.requireVehicle
+              ? `गाड़ी/बाइक से अगला चेकपॉइंट: ${nextCp?.label ?? ''}`
+              : `तेज़ी से पहुँचें: ${nextCp?.label ?? ''}`
           : this.phase === 'complete'
-            ? 'सभी चेकपॉइंट क्लियर!'
+            ? isTenMin
+              ? 'All 10 checkpoints cleared!'
+              : 'सभी चेकपॉइंट क्लियर!'
             : this.phase === 'failed'
-              ? 'समय समाप्त — फिर से कोशिश करें!'
+              ? isTenMin
+                ? 'Time expired — try again!'
+                : 'समय समाप्त — फिर से कोशिश करें!'
               : this.config.description,
       progressLabel: `Checkpoints ${current}/${total}`,
       progressCurrent: current,
@@ -275,5 +285,51 @@ export const CITY_TIME_TRIAL_SPEC: CheckpointMissionSpec = {
   failLine: {
     speaker: 'रेस अनाउंसर',
     line: 'टाइम अप! कार या बाइक लेकर फिर से दौड़ लगाओ!',
+  },
+};
+
+export const TEN_MINUTE_CHALLENGE_SPEC: CheckpointMissionSpec = {
+  config: {
+    id: 'ten_minute_challenge',
+    order: 6,
+    shortCode: '10M',
+    title: '10-Minute Arcade Challenge',
+    subtitle: 'Full City Checkpoint Run',
+    description: 'Reach all 10 glowing checkpoints across Nagar City before the 10:00 timer hits zero.',
+    startPos: { x: 10.5, z: -15.5 },
+    startRadius: 6.2,
+    markerColor: '#a855f7',
+    markerHex: 0xa855f7,
+    rewardCoins: 600,
+    durationSeconds: 600,
+    vehicleRecommended: true,
+    retrySpawn: { x: 10.5, z: -15.5, yaw: Math.PI / 2 },
+    relocateCarOnRetry: { x: 14.5, z: -11.5, yaw: Math.PI / 2 },
+  },
+  radius: 6.8,
+  requireVehicle: false,
+  checkpoints: [
+    { x: 26, z: 0, yaw: Math.PI / 2, label: 'Sheru Chowk East' },
+    { x: 56, z: -28, yaw: 0, label: 'East Inner Ring' },
+    { x: 74, z: -64, yaw: Math.PI / 2, label: 'City Park Gate' },
+    { x: 74, z: 24, yaw: 0, label: 'Petrol Station Avenue' },
+    { x: 74, z: 62, yaw: 0, label: 'Bhai Garage Corner' },
+    { x: 0, z: 56, yaw: Math.PI / 2, label: 'South Boulevard' },
+    { x: -56, z: 56, yaw: Math.PI / 2, label: 'Residential Colony' },
+    { x: -56, z: 0, yaw: 0, label: 'West Avenue' },
+    { x: -72, z: -66, yaw: Math.PI / 2, label: 'Safe House Gate' },
+    { x: 0, z: -28, yaw: 0, label: 'Sheru Chowk Finish' },
+  ],
+  startLine: {
+    speaker: 'Arcade Challenge',
+    line: '10:00 countdown started! Clear all 10 checkpoints across the city on foot or in a vehicle!',
+  },
+  completeLine: {
+    speaker: 'Arcade Challenge',
+    line: 'Champion! Sheru Bhai cleared all 10 checkpoints before the timer ran out!',
+  },
+  failLine: {
+    speaker: 'Arcade Challenge',
+    line: 'Time expired! Tap Restart Mission to run the 10-minute challenge again.',
   },
 };
